@@ -1,0 +1,5 @@
+# Set up CT6 for Codex
+
+Run `python3 "$CT6_ROOT/ct6.py" setup --check-only` first. Forward any supplied `--project-root PATH`. Report each dependency and distinguish missing prerequisites from failed checks. For installation use the same command without `--check-only` when authorized. Supported flags include `--force-reinstall`, `--yes` and `--no-prompt`. Recheck afterwards. A project root enables the publishing question and homepage build. Use the page-publishing skill's setup question when a choice is needed.
+
+Use `python3 "$CT6_ROOT/ct6.py" profiles PATH` for project-local named roles when requested. Review the files before trusting the project and restart Codex for discovery. Without profiles, use the bundled role instructions. Check plugin hooks in /hooks. Do not change Claude settings, install Claude plugins or configure Anthropic gateway routing. Explain any unsupported Claude flag. For optional services use the corresponding CT6 installer skills and present Codex MCP registration for the user to review.

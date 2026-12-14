@@ -41,6 +41,38 @@
 ![tests](https://img.shields.io/badge/tests-9011%20passing-3FB950?style=flat-square)
 ![claude code](https://img.shields.io/badge/Claude%20Code-plugin-7C3AED?style=flat-square)
 
+## Install and run CT6 in Codex
+
+Use the **local [Codex CLI](https://developers.openai.com/codex/cli/)** with plugin and hook support, Git, Python 3.10+, Node 20.19+ and a POSIX shell. This installation uses Codex directly. The Claude Code `--codex` option configures a different integration.
+
+**In a terminal**, start in the Git project you want CT6 to work on. The first command downloads the plugin source into a separate directory. If you already have the `codex-support` checkout, skip the clone and point `CT6_SRC` at it.
+
+```bash
+git clone --branch codex-support https://github.com/paulingram/claude-skills.git "$HOME/ct6-source"
+CT6_SRC="$HOME/ct6-source"
+MARKET="$HOME/ct6-marketplace"
+python3 "$CT6_SRC/codex/build.py" "$MARKET"
+python3 "$CT6_SRC/codex/verify.py" "$MARKET"
+codex plugin marketplace add "$MARKET"
+codex plugin add architect-team@ct6
+codex
+```
+
+Use a new directory for `MARKET` and keep it after installation. Verification should discover 98 skills and seven hooks and export 39 profiles in a temporary project.
+
+**Inside Codex**, open `/hooks` and review the seven CT6 hooks. Codex skips untrusted hooks. Trust them only after reviewing the code. Then enter these prompts one at a time.
+
+```text
+$architect-team:ct6-status
+$architect-team:ct6-architect-team-setup --check-only
+```
+
+The first prompt reports project status. The second checks dependencies. To install missing prerequisites, run the setup prompt again without `--check-only`.
+
+**Before starting a pipeline**, check the Git defaults. Some commands commit, push or merge automatically. The [Codex guide](codex/README.md) includes a local-only feature example, named agent setup, troubleshooting and uninstall steps.
+
+## Claude Code
+
 ```
 ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
 █▓▒░  ◆  REQUIREMENTS  ◆  ░▒▓█
@@ -281,6 +313,8 @@ Full detail in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/RELEASE_HISTORY.md`](do
 █▓▒░  ◆  INSTALL  ◆  ░▒▓█
 ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
 ```
+
+**Using Codex?** Go to [Install and run CT6 in Codex](#install-and-run-ct6-in-codex). The following steps install the Claude Code plugin.
 
 ### ▸ Prerequisites (must be on your machine)
 
