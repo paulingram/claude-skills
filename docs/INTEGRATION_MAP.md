@@ -15,6 +15,7 @@ note: "Doc refresh 2026-11-09 for v4.1.0 — quiet-holds-and-the-users-release: 
 | Claude/Codex lifecycle → local trace | Existing hook events feed `hooks/decision_trace.py`; metadata only. Explicit semantic events link assessments, questions/responses, delegation, reviews, tests, and acceptance. |
 | Task/idle/master/convergence → review validator | Additive `engineering_review` contract, independent identities, current artifacts and full final changed scope. Fresh runs version the requirement; existing unversioned runs retain legacy validation. |
 | Trace → local storage | `.architect-team/traces/` and `.architect-team/trace-config.json`, excluded from Git; date/size rotation and local gzip archival preserve events. |
+| Worktree cleanup → local audit retention | `worktree_lifecycle.py` uses `hooks/trace_preservation.py` before deleting a traced checkout. Complete `.architect-team/` evidence is retained under the main checkout's ignored `traces/worktree-archives/`; failed preservation leaves the checkout and branch intact. |
 | Trace → AWS | Explicit `export`, existing AWS CLI connection, configured region/log group/log stream; PutLogEvents acknowledgements and partial rejections. |
 | Trace → Azure | Existing `az` login, configured HTTPS ingestion endpoint, immutable DCR ID and stream. Stream accepts TimeGenerated datetime, EventId string, Event dynamic; HTTP 204 acknowledges ingestion. |
 | Trace → GCP | Existing `gcloud` login, configured project/log name, entries.write with stable event IDs and partialSuccess false. |

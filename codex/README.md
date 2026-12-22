@@ -18,6 +18,11 @@ tests. Hooks capture metadata, so agents must explicitly write the semantic
 records. Use `hooks/decision_trace.py status`, `tail`, and `archive` from the
 installed plugin root with `--workspace` naming the target project.
 
+CT6 worktree cleanup first retains traced runs' complete local runtime evidence
+under the main checkout's `.architect-team/traces/worktree-archives/`. If that
+preservation fails, cleanup leaves the run checkout and branch in place. The
+archives stay local and excluded from Git; see the trace guide for review.
+
 Cloud export defaults off. Copy the committed
 `.architect-team-trace.example.json` to the project's local
 `.architect-team/trace-config.json`, set the real existing destination, and

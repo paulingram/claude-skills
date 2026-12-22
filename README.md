@@ -91,6 +91,9 @@ assignments/results/feedback, acceptance, reviews, and tests. Local JSONL logs
 rotate by date and size and archive under `.architect-team/traces/`; logs and
 local configuration are excluded from Git. Hooks capture lifecycle metadata;
 agents explicitly record semantic events with linked identifiers and evidence.
+Before CT6 removes a traced run worktree, it retains the complete local runtime
+evidence under the main checkout's `.architect-team/traces/worktree-archives/`.
+A preservation failure leaves the worktree and branch available for recovery.
 
 AWS CloudWatch Logs, Azure Monitor Logs Ingestion, and GCP Cloud Logging are
 optional explicit destinations using existing CLI authentication. Start from

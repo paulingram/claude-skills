@@ -83,6 +83,9 @@ note: >-
   rotation/archival, Git exclusion, review CLI, and delivery checkpoints.
 - `hooks/trace_cloud.py`: opt-in existing-connection adapters for AWS, Azure,
   and GCP; no implicit provisioning or network writes from event hooks.
+- `hooks/trace_preservation.py`: private local runtime-evidence snapshots before
+  traced worktree deletion, integrated by `scripts/setup/worktree_lifecycle.py`;
+  failed preservation retains the checkout and branch for recovery.
 - Required chapters: `skills/common-pipeline-conventions/references/platform-engineering-discipline.md`
   and `decision-trace.md`; every role inherits them through `ct6-agent-core`.
 - `codex/`: generates the same rules and hooks; build remains 98 skills,

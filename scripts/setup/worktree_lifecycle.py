@@ -155,6 +155,7 @@ from __future__ import annotations
 import argparse
 import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -353,7 +354,30 @@ def cleanup_run_worktree(
     worktree_path: Path,
     remove_branch: bool = False,
 ) -> None:
-    """Remove a run worktree and (optionally) its branch.
+    """Preserve run audit state, then remove the worktree and optional branch.
+
+    The preservation context publishes a private local archive in the main
+    checkout before entering this block and holds the source trace writer lock
+    through removal. Any retention failure leaves the source and branch intact.
+    Historical worktrees without trace state retain their existing behavior.
+    """
+    plugin_root = str(Path(__file__).resolve().parents[2])
+    if plugin_root not in sys.path:
+        sys.path.insert(0, plugin_root)
+    try:
+        from hooks.trace_preservation import preserve_run_audit_state
+    except ImportError as exc:
+        raise RuntimeError(
+            "cleanup_run_worktree: audit preservation helper unavailable; worktree retained"
+        ) from exc
+
+    worktree_path = Path(worktree_path)
+    with preserve_run_audit_state(worktree_path):
+        _remove_preserved_run_worktree(worktree_path, remove_branch)
+
+
+def _remove_preserved_run_worktree(worktree_path: Path, remove_branch: bool) -> None:
+    """Internal removal, called only inside the audit preservation context.
 
     Runs `git worktree remove <path>`. When `remove_branch=True`, also runs
     `git branch -d architect-team/<slug>` where `<slug>` is derived from the
@@ -627,14 +651,13 @@ def finalize_run_worktree(
     if merged:
         try:
             cleanup_run_worktree(worktree_path, remove_branch=True)
-        except RuntimeError:
+        except RuntimeError as exc:
             deferred = (
                 f"Worktree {worktree_path} (branch {branch}) is merged into "
-                f"{against} but could not be auto-removed (likely because it "
-                f"is the current directory). The next run's sweep "
-                f"(cleanup_merged_worktrees) will remove it. To remove it "
-                f"now: git worktree remove {worktree_path} && "
-                f"git branch -d {branch}"
+                f"{against} but cleanup is incomplete: {exc}. Audit evidence "
+                f"remains in the source or its preserved archive. Resolve the failure and "
+                f"retry cleanup_run_worktree from the main checkout so audit "
+                f"preservation completes before removal."
             )
             return {
                 **base,
@@ -807,8 +830,9 @@ def merge_branch_to_main_and_prune(
       4. When `push`: `git push <remote> <against>`. A rejected push (branch
          protection) STOPS pruning and leaves the work recoverable — NEVER
          --force.
-      5. Delete the branch (local `-d`, and remote when pushed) and remove the
-         worktree (`cleanup_run_worktree`, branch already deleted).
+      5. Preserve audit state and remove the worktree through
+         `cleanup_run_worktree`, then delete local/remote branches. Failed
+         preservation or cleanup stops all pruning and retains the source.
 
     The returned dict ALWAYS carries the keys: merged, pushed, branch_deleted,
     worktree_removed, conflict, reason, branch, worktree_path. Best-effort —
@@ -904,8 +928,15 @@ def merge_branch_to_main_and_prune(
         try:
             cleanup_run_worktree(Path(worktree_path), remove_branch=False)
             worktree_removed = True
-        except RuntimeError:
-            worktree_removed = False
+        except RuntimeError as exc:
+            return {
+                **merged,
+                "reason": "cleanup-failed-retained",
+                "warning": (
+                    f"Cleanup incomplete; branch pruning stopped: {exc}. "
+                    "Audit evidence remains in the source or its preserved archive."
+                ),
+            }
 
     # Delete the local branch (it's merged, so `-d` succeeds).
     branch_deleted = False

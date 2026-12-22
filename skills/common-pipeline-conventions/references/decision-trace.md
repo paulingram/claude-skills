@@ -105,6 +105,33 @@ Run these verbs through `hooks/decision_trace.py`. Keep the target project as
 the working directory. `CT6_TRACE_DISABLED=1` disables logging explicitly;
 report a disabled trace when discussing completeness.
 
+### Retention after worktree cleanup
+
+Before CT6 removes a run worktree that has a trace directory, it preserves the
+complete `.architect-team/` runtime evidence in a private archive beneath the
+main checkout's `.architect-team/traces/worktree-archives/`. This keeps the
+trace together with the local review, test, and handoff artifacts it references.
+The archive identifies the original workspace and Git revision so those
+references can be interpreted after removal. Project source files remain in Git and are not
+copied into the runtime-evidence archive. Symlink targets are never followed.
+
+Preservation finishes before removal or branch pruning. A preservation failure
+leaves the run worktree and branch available for recovery. Historical worktrees
+without trace state keep their existing cleanup behavior. Manual deletion
+outside CT6's lifecycle helper does not provide this guarantee.
+
+These archives remain local and excluded from Git. They contain full runtime
+evidence, so they are not automatically sent to cloud logging. `tail` and
+`export` operate on a workspace's live trace spool; they do not scan retained
+worktree archives. To review an archived spool with those commands, extract a
+copy into a separate review directory and pass that directory as `--workspace`.
+Inspect the manifest first and use extraction settings that reject paths or
+links outside that directory. Symlink records preserve the link itself; their
+targets were never copied and must not be treated as archived evidence.
+Keep logs and delivery checkpoints together, use the latest retained snapshot,
+and never overwrite an active run's state. Cloud export of restored events is
+an explicit operation with the same destination and retry rules below.
+
 ### Bounds for long-running projects
 
 Recent-event review scans newest segments and stops at the requested limit.

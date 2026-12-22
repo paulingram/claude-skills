@@ -34,6 +34,12 @@ Hooks also record lifecycle metadata. Logs/configuration stay local and excluded
 from Git; cloud export requires explicit configuration. Cloud-orchestrated
 ChatGPT Work does not execute this local adapter automatically.
 
+Use the shared CT6 worktree lifecycle helper for cleanup. It preserves a traced
+run's `.architect-team/` evidence under the main checkout's
+`.architect-team/traces/worktree-archives/` before removal, and retains the run
+checkout and branch if preservation fails. Do not replace that helper with a
+direct removal command that discards the local audit trail.
+
 - `$ARGUMENTS` means the user's remaining text, including flags. Parse it as data. Pass arguments individually and quote paths, never evaluate user text as shell code. Run inline command blocks at their specified point. An interactive question uses the available question tool or plain conversation. Offer manual `/compact` where the host lacks programmatic compaction.
 - Every instruction to invoke a CT6 **Skill** means run `python3 "$CT6_ROOT/ct6.py" skill NAME` as a standalone command, substituting the bare skill name from `catalog.json`. Read and follow its full output. This is also the resume procedure after compaction. Use `python3 "$CT6_ROOT/ct6.py" read skills/NAME/references/INDEX.md` and the same **read** command for each required chapter. Increase the shell output limit or read the remainder in chunks if truncated. The post-tool hook records these calls. For a new explicit user invocation, load the requested playbook again. Only the user may invoke `$architect-team:ct6-unlock`, explicitly at the start of a prompt with their reason.
 - Use shell reads, searches and globs for Read, Grep, Glob and LS. Use apply_patch for Edit, Write and notebook source changes. Use the appropriate browser, MCP and search tools for live checks. Report missing capabilities as unverified. Never invent a pass or a review.
