@@ -58,6 +58,15 @@ that types the string has changed nothing.
 
 ## Presets
 
+For a new-contract `master-review` gate, include
+`engineeringReviewContract: 1` in the workflow arguments. Supply the current
+platform context and complete run diff (including lead-authored changes) in the
+reviewer brief. Each reviewer returns its own identity and `engineering_review`
+alongside `status` and `deficiencies`. Preserve the individual final verdicts
+in `verdicts`; counts alone do not satisfy the recorder. The same evidence
+is required in the manual/Codex fallback. Rejected rounds and corrective
+feedback remain in the trace even when the final round passes.
+
 | Gate | kind | promise (label) | reviewerAgent | fixerAgent | reviewers (tier) |
 |---|---|---|---|---|---|
 | Phase −1B codebase map | `codebase-map` | `CODEBASE MAP COMPLETE` | `architect-team:codebase-map-reviewer` | `architect-team:route-mapper` (frontend) or the mapper that produced the map | 3 (tier 3) |

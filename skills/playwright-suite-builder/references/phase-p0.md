@@ -1,5 +1,14 @@
 # Phase P0 — Target + e2e-dir resolution
 
+**Run-start baseline and platform context.** Before the first artifact write,
+read `skills/team-spawning-and-review-gates/references/baseline-sha-capture.md`.
+Reuse the fresh active marker's immutable `baseline_sha`; propagate it into
+`intake-state.json` and every agent brief. When host hooks are unavailable,
+capture and persist the baseline at entry before work begins. Never recapture
+final HEAD as the baseline. Read the shared platform/engineering and trace
+chapters, inspect supplied skills for each execution surface, and carry version,
+objective, quality, and trace context into every assignment.
+
 Identify the frontend codebase(s) in scope (one run per codebase; a monorepo with
 three frontends gets three manifests). For each, resolve `<e2e-dir>` by the
 ladder below. **The suite follows the target repo's own convention** — this skill

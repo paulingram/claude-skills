@@ -71,6 +71,35 @@ The first prompt reports project status. The second checks dependencies. To inst
 
 **Before starting a pipeline**, check the Git defaults. Some commands commit, push or merge automatically. The [Codex guide](codex/README.md) includes a local-only feature example, named agent setup, troubleshooting and uninstall steps.
 
+## Platform guidance, engineering review, and decision trace
+
+All agents read the supplied skills for the execution platform before choosing
+an implementation. They record the actual runtime/API version, check current
+compatible official guidance, and review objective coverage, engineering
+quality, platform fit, and any claimed performance improvement independently.
+The lead's own changes receive the same scrutiny. Fresh runs carry a versioned
+review contract; artifact bindings and the complete final Git diff prevent an
+old or partial review from approving later changes.
+
+See the shared [platform and engineering discipline](skills/common-pipeline-conventions/references/platform-engineering-discipline.md)
+and [review evidence contract](skills/team-spawning-and-review-gates/references/review-gate-evidence-file.md).
+These rules ship through both the Claude Code source and generated Codex package.
+
+The [decision trace](skills/common-pipeline-conventions/references/decision-trace.md)
+records operational assessments, choices, necessary questions and answers, agent
+assignments/results/feedback, acceptance, reviews, and tests. Local JSONL logs
+rotate by date and size and archive under `.architect-team/traces/`; logs and
+local configuration are excluded from Git. Hooks capture lifecycle metadata;
+agents explicitly record semantic events with linked identifiers and evidence.
+
+AWS CloudWatch Logs, Azure Monitor Logs Ingestion, and GCP Cloud Logging are
+optional explicit destinations using existing CLI authentication. Start from
+[.architect-team-trace.example.json](.architect-team-trace.example.json), copy it
+to the target project's `.architect-team/trace-config.json`, and configure the
+existing destination before enabling cloud export. No cloud resources or
+background upload process are created. Review the trace guide for provider
+schemas, redaction, archive/export commands, delivery ambiguity, and host limits.
+
 ## Claude Code
 
 ```

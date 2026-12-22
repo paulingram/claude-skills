@@ -154,7 +154,7 @@ needs the user's explicit authorization, and there is no default that grants it.
 At the end of Phase P9, after the run report:
 
 0. **Run the completion audit FIRST:**
-   `$(command -v python3 || command -v python) "${CLAUDE_PLUGIN_ROOT}/hooks/pipeline-completion-audit.py" --check`.
+   `$(command -v python3 || command -v python) "${CLAUDE_PLUGIN_ROOT}/hooks/pipeline-completion-audit.py" --check --final`.
    The substitution detects the interpreter once and invokes the script exactly
    once. A non-zero exit means the run is incomplete — do NOT commit; resolve the
    violations or escalate.

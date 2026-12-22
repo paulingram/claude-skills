@@ -8,6 +8,11 @@
             "type": "command",
             "command": "$(command -v python3 || command -v python) \"${CLAUDE_PLUGIN_ROOT}/hooks/pretool_skill_gate.py\"",
             "async": false
+          },
+          {
+            "type": "command",
+            "command": "$(command -v python3 || command -v python) \"${CLAUDE_PLUGIN_ROOT}/hooks/decision_trace.py\"",
+            "async": false
           }
         ]
       },
@@ -72,6 +77,16 @@
             "async": false
           }
         ]
+      },
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$(command -v python3 || command -v python) \"${CLAUDE_PLUGIN_ROOT}/hooks/decision_trace.py\"",
+            "async": false
+          }
+        ]
       }
     ],
     "TaskCompleted": [
@@ -86,6 +101,11 @@
           {
             "type": "command",
             "command": "$(command -v python3 || command -v python) \"${CLAUDE_PLUGIN_ROOT}/hooks/timings_log.py\"",
+            "async": false
+          },
+          {
+            "type": "command",
+            "command": "$(command -v python3 || command -v python) \"${CLAUDE_PLUGIN_ROOT}/hooks/decision_trace.py\"",
             "async": false
           }
         ]
@@ -104,6 +124,11 @@
             "type": "command",
             "command": "$(command -v python3 || command -v python) \"${CLAUDE_PLUGIN_ROOT}/hooks/timings_log.py\"",
             "async": false
+          },
+          {
+            "type": "command",
+            "command": "$(command -v python3 || command -v python) \"${CLAUDE_PLUGIN_ROOT}/hooks/decision_trace.py\"",
+            "async": false
           }
         ]
       }
@@ -115,6 +140,11 @@
           {
             "type": "command",
             "command": "$(command -v python3 || command -v python) \"${CLAUDE_PLUGIN_ROOT}/hooks/teammate-idle-check.py\"",
+            "async": false
+          },
+          {
+            "type": "command",
+            "command": "$(command -v python3 || command -v python) \"${CLAUDE_PLUGIN_ROOT}/hooks/decision_trace.py\"",
             "async": false
           }
         ]
@@ -133,6 +163,11 @@
             "type": "command",
             "command": "$(command -v python3 || command -v python) \"${CLAUDE_PLUGIN_ROOT}/hooks/timings_log.py\"",
             "async": false
+          },
+          {
+            "type": "command",
+            "command": "$(command -v python3 || command -v python) \"${CLAUDE_PLUGIN_ROOT}/hooks/decision_trace.py\"",
+            "async": false
           }
         ]
       }
@@ -144,6 +179,11 @@
           {
             "type": "command",
             "command": "$(command -v python3 || command -v python) \"${CLAUDE_PLUGIN_ROOT}/hooks/precompact-closeout.py\"",
+            "async": false
+          },
+          {
+            "type": "command",
+            "command": "$(command -v python3 || command -v python) \"${CLAUDE_PLUGIN_ROOT}/hooks/decision_trace.py\"",
             "async": false
           }
         ]
@@ -157,6 +197,11 @@
             "type": "command",
             "command": "$(command -v python3 || command -v python) \"${CLAUDE_PLUGIN_ROOT}/hooks/sessionstart-run-continuity.py\"",
             "async": false
+          },
+          {
+            "type": "command",
+            "command": "$(command -v python3 || command -v python) \"${CLAUDE_PLUGIN_ROOT}/hooks/decision_trace.py\"",
+            "async": false
           }
         ]
       }
@@ -169,6 +214,11 @@
             "type": "command",
             "command": "$(command -v python3 || command -v python) \"${CLAUDE_PLUGIN_ROOT}/hooks/timings_log.py\"",
             "async": false
+          },
+          {
+            "type": "command",
+            "command": "$(command -v python3 || command -v python) \"${CLAUDE_PLUGIN_ROOT}/hooks/decision_trace.py\"",
+            "async": false
           }
         ]
       }
@@ -180,6 +230,11 @@
           {
             "type": "command",
             "command": "$(command -v python3 || command -v python) \"${CLAUDE_PLUGIN_ROOT}/hooks/timings_log.py\"",
+            "async": false
+          },
+          {
+            "type": "command",
+            "command": "$(command -v python3 || command -v python) \"${CLAUDE_PLUGIN_ROOT}/hooks/decision_trace.py\"",
             "async": false
           }
         ]

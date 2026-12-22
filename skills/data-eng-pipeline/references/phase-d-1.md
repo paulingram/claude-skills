@@ -1,5 +1,14 @@
 # Phase D−1 — Intake & warm-catalog-first check (REQUIRED, runs before Phase D0)
 
+**Run-start baseline and platform context.** Before the first artifact write,
+read `skills/team-spawning-and-review-gates/references/baseline-sha-capture.md`.
+Reuse the fresh active marker's immutable `baseline_sha`; propagate it into
+`intake-state.json` and every agent brief. When host hooks are unavailable,
+capture and persist the baseline at entry before work begins. Never recapture
+final HEAD as the baseline. Read the shared platform/engineering and trace
+chapters, inspect supplied skills for each execution surface, and carry version,
+objective, quality, and trace context into every assignment.
+
 Two parts. **Part A (intake & mapping)** follows the `intake-and-mapping` skill verbatim — same codebase discovery (`$REQ_DIR/codebases.json` → frontmatter → cwd → ask user), same per-codebase `ct6-converge` workflow with cartographer + route-mapper + the tier-3 reviewer convergence (the `codebase-map` and `integration-map` presets, declared before and recorded after), same map-freshness rules, same integration mapping, same wing-scoped MemPalace wake-up + mining. The freshness pre-scan is non-negotiable; a data plan proposed against a stale map is worth as little as a bug fix proposed without a replication.
 
 **Map convergence declares and records (v4.0.0).** Both map gates are **review tier 3** (map convergence, per `skills/team-spawning-and-review-gates/references/review-tiers.md`): the Lead runs the `ct6-converge` workflow with the `codebase-map` preset (`reviewers: 3`, promise `CODEBASE MAP COMPLETE`) per codebase and the `integration-map` preset (`reviewers: 3`, promise `INTEGRATION MAP COMPLETE`) once, each declared before the workflow runs and recorded after it (`skills/common-pipeline-conventions/references/converge-workflows.md`). When `cartographer` is absent (a CONDITIONAL plugin since v4.0.0) the map is produced in the native form per `skills/common-pipeline-conventions/references/native-methodology.md` and converges the same way.

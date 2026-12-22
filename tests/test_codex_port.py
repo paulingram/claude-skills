@@ -136,6 +136,62 @@ def test_evidence_and_idle(plugin, tmp_path):
     invoke(plugin, tmp_path, "task", "create", "../bad", "a test", code=1)
 
 
+def test_packaged_engineering_gate_and_trace(plugin, tmp_path):
+    """The installed adapter must reject missing/stale evidence, then accept it."""
+    from hooks import decision_trace, run_continuity
+    from tests.test_engineering_review_contract import engineering
+
+    run_continuity.engage_marker(tmp_path, "mini-architect-team-pipeline", "lead")
+    state = tmp_path / ".architect-team"
+    save(state / "teammates/backend-test.json", {
+        "agent_id": "agent-42", "expected_review_evidence": ["T-3"],
+    })
+    invoke(plugin, tmp_path, "task", "create", "T-3", "a test")
+    invoke(plugin, tmp_path, "task", "update", "T-3", "--status", "in_progress")
+    evidence = _valid_evidence("T-3")
+    evidence["task_subject"] = "a test"
+    save(state / "reviews/T-3.json", evidence)
+    complete = ("task", "update", "T-3", "--status", "completed")
+    assert "engineering_review" in invoke(plugin, tmp_path, *complete, code=1)
+
+    reviewer = evidence["independent_review"]["reviewer"]
+    evidence["independent_review"]["engineering_review"] = engineering(tmp_path, reviewer=reviewer)
+    save(state / "reviews/T-3.json", evidence)
+    (tmp_path / "src/x.py").write_text("def value():\n    return -1\n", encoding="utf-8")
+    assert "stale" in invoke(plugin, tmp_path, *complete, code=1)
+    assert json.loads(invoke(plugin, tmp_path, "task", "list"))[0]["status"] == "in_progress"
+
+    evidence["independent_review"]["engineering_review"] = engineering(tmp_path, reviewer=reviewer)
+    save(state / "reviews/T-3.json", evidence)
+    assert json.loads(invoke(plugin, tmp_path, *complete))["status"] == "completed"
+    events = decision_trace.read_events(tmp_path)
+    assert {"task.created", "task.completed", "review.result"} <= {e["event_type"] for e in events}
+    verdicts = [e["outcome"] for e in events if e["event_type"] == "review.result"]
+    assert "rejected" in verdicts and "accepted" in verdicts
+
+
+def test_packaged_hook_trace_minimizes_payload_and_preserves_gate_failure(plugin, tmp_path):
+    from hooks import decision_trace
+
+    hook(plugin, tmp_path, "PreToolUse", tool_name="Bash", tool_input={"command": "echo RAW_PRIVATE_PAYLOAD"})
+    hook(plugin, tmp_path, "PostToolUse", tool_name="Bash",
+         tool_input={"command": "echo RAW_PRIVATE_PAYLOAD"}, tool_response="RAW_PRIVATE_RESULT")
+    events = decision_trace.read_events(tmp_path)
+    assert {"tool.call", "tool.result"} <= {e["event_type"] for e in events}
+    assert "RAW_PRIVATE" not in json.dumps(events)
+
+    other = tmp_path / "broken-logging"
+    other.mkdir()
+    state = other / ".architect-team"
+    state.mkdir()
+    (state / "traces").write_text("not a directory", encoding="utf-8")
+    save(state / "teammates/backend-test.json", {"expected_review_evidence": ["T-3"]})
+    invoke(plugin, other, "task", "create", "T-3", "a test")
+    assert "missing review evidence" in invoke(
+        plugin, other, "task", "update", "T-3", "--status", "completed", code=1,
+    )
+
+
 def test_stop_and_session_start(plugin, tmp_path):
     assert "CT6 plugin root" in hook(plugin, tmp_path, "SessionStart")
     assert not hook(plugin, tmp_path, "Stop")

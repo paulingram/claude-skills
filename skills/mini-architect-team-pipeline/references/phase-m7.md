@@ -40,6 +40,23 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/homepage/build.py" --workspace "<workspac
 
 Before staging, run `openspec archive <slug>` to merge the change's spec deltas into the canonical `openspec/specs/` — uniform parity with the architect-team Phase 7 + bug-fix Phase B7 archive steps (per `common-pipeline-conventions/SKILL.md` `## Uniform plugin usage (v3.9.0)`). The archive runs only after the M6 `verdict: green` gate and the v2.20.0 / v3.0.0 meta-gates above pass — it is part of `superpowers:verification-before-completion`, not a shortcut around it. The resulting archive changes are staged into the same commit below; the `git merge --ff-only` auto-merge sequence is UNCHANGED.
 
+### Independent final engineering review
+
+After the full suite, documentation updates, homepage rebuild, and OpenSpec
+archive above, perform the independent final engineering audit for new-contract
+runs. Include every changed deliverable against the recorded `baseline_sha`,
+including the lead's work, new files, deletions, and final documentation edits.
+Use the existing master-review tier and shared platform/engineering contract:
+objective coverage, engineering quality, platform fit, performance evidence,
+producer/reviewer separation, and current integrated artifact bindings.
+Write the verdict under `.architect-team/master-review/`, record review and
+acceptance/feedback events, and run
+`$(command -v python3 || command -v python) "${CLAUDE_PLUGIN_ROOT}/hooks/pipeline-completion-audit.py" --check --final`.
+A missing, stale, or failing verdict blocks commit, push, merge, and final
+completion. Any subsequent artifact change or rebase requires refreshed review
+bindings and affected checks before shipping. Mini's shorter planning path
+does not remove independent engineering acceptance.
+
 ### Commit sequence
 
 1. Stage all M4 + M5 + doc-currency + openspec-archive changes.

@@ -73,6 +73,14 @@ def test_without_intake_state_fields_are_null(dl: ModuleType, tmp_path: Path) ->
     assert rec["run_id"] is None and rec["phase"] is None
 
 
+def test_trace_import_failure_preserves_legacy_entry(dl, tmp_path, monkeypatch, capsys):
+    monkeypatch.setitem(sys.modules, "hooks.decision_trace", None)
+    monkeypatch.setitem(sys.modules, "decision_trace", None)
+    rec = dl.append(tmp_path, kind="option-choice", summary="Keep the recorded decision")
+    assert dl.read_all(tmp_path) == [rec]
+    assert "legacy ledger entry preserved" in capsys.readouterr().err
+
+
 def test_unknown_kind_is_refused_not_coerced(dl: ModuleType, tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         dl.append(tmp_path, kind="whim", summary="x")

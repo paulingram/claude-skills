@@ -14,6 +14,21 @@ The page is part of the documentation inventory, so the `doc-updater`'s whole-fi
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/homepage/build.py" --workspace "<workspace>" --json 2>&1 || python "${CLAUDE_PLUGIN_ROOT}/scripts/homepage/build.py" --workspace "<workspace>" --json 2>&1 || echo "(homepage rebuild skipped; continuing.)"
 ```
 
+### Independent engineering acceptance before shipping
+
+After all deliverable changes, documentation updates, archive steps, and tests,
+obtain the new-contract independent master engineering audit over the complete
+integrated diff from the recorded `baseline_sha`. Include lead-authored changes,
+new files, deletions, platform versions/skills, objective and quality evidence,
+and any measured performance claim. Follow the shared
+`platform-engineering-discipline.md` contract and existing master-review tier;
+write the verdict under `.architect-team/master-review/`. Before commit, push,
+merge, or final completion, run
+`$(command -v python3 || command -v python) "${CLAUDE_PLUGIN_ROOT}/hooks/pipeline-completion-audit.py" --check --final`.
+Refresh evidence after any later artifact change. Trace every reviewer result,
+feedback, test outcome, and acceptance decision. A passing transformation alone
+does not establish objective coverage, quality, or platform fit.
+
 ### The report records the sample-first disposition (v4.0.0)
 
 The final report states, per sample-first transformation, `on` (the sample plan path and its per-stratum `diff` evidence, with the full run as the gate) or `off` with its source — the `--full-data` flag or the named project principle — so a reader knows whether the change was iterated on a sample or only ever run in full. It also carries the D−1 warm-catalog verdict and the D7 no-connection boundary unchanged.

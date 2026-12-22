@@ -1919,13 +1919,19 @@ def test_forcing_a_run_cannot_reach_exit_zero_without_registering_work(
     )
 
 
-def test_forcing_marking_the_run_complete_is_a_working_release(
-    script: Path, plugin_root: Path, workspace: Path, tasks_root: Path
+@pytest.mark.parametrize("legacy", [True, False], ids=["legacy", "new-contract"])
+def test_marking_the_run_complete_respects_review_contract(
+    script: Path, plugin_root: Path, workspace: Path, tasks_root: Path, legacy: bool
 ) -> None:
-    """The second sanctioned release, driven through its REAL CLI rather than
-    by writing the marker by hand — an escape that only works when a test fakes
-    the state is not an escape the operator has."""
-    _active_run(workspace)
+    """Historical lifecycle release remains usable through the real CLI;
+    fresh runs cannot use that release to omit their required master review."""
+    marker = _active_run(workspace)
+    if legacy:
+        # Model a historical marker explicitly, only for this compatibility
+        # control. Other completion-lock fixtures continue using fresh policy.
+        marker.pop("engineering_review_contract")
+        marker.pop("baseline_sha")
+        rc.marker_path(workspace).write_text(json.dumps(marker), encoding="utf-8")
     assert blocked(_run_stop(script, workspace, tasks_root, _quiet()))
 
     cli = subprocess.run(
@@ -1934,11 +1940,16 @@ def test_forcing_marking_the_run_complete_is_a_working_release(
         text=True, capture_output=True, cwd=str(workspace),
         env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
-    assert allowed(cli), f"mark-complete must succeed; {hook_text(cli)!r}"
-    assert rc.read_marker(workspace)["status"] == "complete"
-
-    r = _run_stop(script, workspace, tasks_root, _quiet())
-    assert allowed(r), f"a completed run must stop; stderr={hook_text(r)!r}"
+    if legacy:
+        assert allowed(cli), f"legacy mark-complete must succeed; {hook_text(cli)!r}"
+        assert rc.read_marker(workspace)["status"] == "complete"
+        r = _run_stop(script, workspace, tasks_root, _quiet())
+        assert allowed(r), f"a completed historical run must stop; stderr={hook_text(r)!r}"
+    else:
+        assert cli.returncode == 1
+        assert "REFUSED --mark-complete" in hook_text(cli)
+        assert rc.read_marker(workspace)["status"] == "active"
+        assert blocked(_run_stop(script, workspace, tasks_root, _quiet()))
 
 
 # --- F8: the block must not lie, and must not hand over its own exit ---------

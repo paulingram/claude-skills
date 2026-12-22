@@ -33,6 +33,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+# Reuse the task-review contract in both harnesses; never maintain a second
+# engineering rubric for master convergence.
+_ROOT = Path(__file__).resolve().parents[2]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+from hooks.review_evidence_schema import engineering_contract_status, validate_engineering_review, record_review_outcome, record_review_observation
+
 SCHEMA = "ct6-converge/v1"
 GATE_PREFIX = "converge:"
 REGISTRY_RELATIVE = Path(".architect-team") / "declared-gates.json"
@@ -76,7 +83,7 @@ def declare(workspace: Path, kind: str, promise: str, reviewers: int,
     re-declaring an existing gate is a no-op so a re-run never duplicates it."""
     if not kind.strip():
         raise ValueError("kind must be a non-empty label")
-    if reviewers < 1:
+    if type(reviewers) is not int or reviewers < 1:
         raise ValueError("reviewers must be >= 1")
     registry = _registry_path(workspace)
     entries = _read_registry(registry)
@@ -84,7 +91,10 @@ def declare(workspace: Path, kind: str, promise: str, reviewers: int,
     for existing in entries:
         if isinstance(existing, dict) and existing.get("gate_id") == gid:
             return gid, False
-    entries.append({
+    required, policy_gaps = engineering_contract_status(workspace)
+    if policy_gaps:
+        raise ValueError("; ".join(policy_gaps))
+    entry = {
         "gate_id": gid,
         "declaration_text": (
             f"{promise}: every one of {reviewers} independent reviewer(s) returned ok "
@@ -98,18 +108,41 @@ def declare(workspace: Path, kind: str, promise: str, reviewers: int,
         "kind": kind,
         "promise": promise,
         "reviewers": reviewers,
-    })
+    }
+    if required and kind == "master-review":
+        entry["engineering_review_contract"] = 1
+    entries.append(entry)
     _write_registry(registry, entries)
     return gid, True
 
 
-def evaluate(result: Dict[str, Any], expected_reviewers: Optional[int] = None) -> Tuple[bool, List[str]]:
+def _has_engineering_review(result: Any) -> bool:
+    if not isinstance(result, dict):
+        return False
+    rec = result.get("record") if isinstance(result.get("record"), dict) else {}
+    if "engineering_review_contract" in result or "engineering_review_contract" in rec:
+        return True
+    verdicts = result.get("verdicts", rec.get("verdicts"))
+    return isinstance(verdicts, list) and any(
+        isinstance(verdict, dict) and "engineering_review" in verdict for verdict in verdicts
+    )
+
+
+def evaluate(result: Dict[str, Any], expected_reviewers: Optional[int] = None, *,
+             workspace: Path | str | None = None, engineering_required: bool = False,
+             expected_producer: str | None = None,
+             required_artifacts: list[str] | None = None) -> Tuple[bool, List[str]]:
     """Decide whether a workflow result proves convergence. Returns
     (converged, reasons). Every reason names the exact rule that failed."""
     reasons: List[str] = []
     if not isinstance(result, dict):
         return False, ["result is not a JSON object"]
     rec = result.get("record") if isinstance(result.get("record"), dict) else {}
+    for candidate in (result, rec):
+        if "engineering_review_contract" in candidate:
+            engineering_required = True
+            if type(candidate["engineering_review_contract"]) is not int or candidate["engineering_review_contract"] != 1:
+                reasons.append("result engineering_review_contract is unsupported")
     converged = result.get("converged", rec.get("converged"))
     if converged is not True:
         reasons.append("converged is not true")
@@ -118,7 +151,9 @@ def evaluate(result: Dict[str, Any], expected_reviewers: Optional[int] = None) -
     if expected_reviewers is not None and reviewers not in (None, expected_reviewers):
         reasons.append(f"record names {reviewers} reviewers, the gate was declared with {expected_reviewers}")
     n = expected_reviewers if expected_reviewers is not None else reviewers
-    if not history:
+    if type(n) is not int or n < 1:
+        reasons.append("reviewer count must be a positive integer")
+    if not isinstance(history, list) or not history:
         reasons.append("history is empty: no reviewer round was recorded")
     else:
         last = history[-1] if isinstance(history[-1], dict) else {}
@@ -127,11 +162,103 @@ def evaluate(result: Dict[str, Any], expected_reviewers: Optional[int] = None) -
         if n is None:
             reasons.append("reviewer count unknown: neither the record nor the gate names it")
         else:
-            if returned != n:
+            if type(returned) is not int or returned != n:
                 reasons.append(f"final round: {returned} of {n} reviewers returned a verdict (silence is not ok)")
-            if ok != n:
+            if type(ok) is not int or ok != n:
                 reasons.append(f"final round: {ok} of {n} reviewers said ok")
+            if type(last.get("deficiencies", 0)) is not int or last.get("deficiencies", 0) != 0:
+                reasons.append("final round still contains deficiencies")
+    # A counted green is not evidence that an independent reviewer inspected
+    # the objectives, engineering floor and platform execution model.
+    verdicts = result.get("verdicts", rec.get("verdicts"))
+    if engineering_required or _has_engineering_review(result):
+        if not isinstance(verdicts, list) or len(verdicts) != n:
+            reasons.append("engineering review requires one individual final verdict per reviewer")
+        else:
+            identities: set[str] = set()
+            for index, verdict in enumerate(verdicts):
+                if not isinstance(verdict, dict):
+                    reasons.append(f"reviewer {index + 1}: final verdict must be an object")
+                    continue
+                if verdict.get("status") != "ok" or verdict.get("deficiencies") != []:
+                    reasons.append(f"reviewer {index + 1}: individual verdict did not pass")
+                review = verdict.get("engineering_review")
+                reasons.extend(f"reviewer {index + 1}: {gap}" for gap in validate_engineering_review(
+                    review, workspace=workspace, expected_producer=expected_producer,
+                    required_artifacts=required_artifacts,
+                ))
+                who = review.get("reviewer") if isinstance(review, dict) else None
+                if isinstance(who, str) and who.strip():
+                    if who.strip() in identities:
+                        reasons.append(f"duplicate independent reviewer identity {who!r}")
+                    identities.add(who.strip())
     return (not reasons), reasons
+
+
+def _trace_review_rounds(workspace: Path, kind: str, result: Any, record_path: Path) -> None:
+    """Trace returned reviewer judgments, including rounds rejected and fixed.
+
+    These are the reviewers' observed results, not fresh hash validation of
+    historical artifacts. The separate gate event records the authoritative
+    acceptance decision against the current workspace. The full original
+    result stays in record_path; excerpts pass through the bounded trace API.
+    """
+    if not isinstance(result, dict):
+        return
+    rec = result.get("record") if isinstance(result.get("record"), dict) else {}
+    history = result.get("history", rec.get("history"))
+    if not isinstance(history, list):
+        history = []
+
+    def trace_verdict(verdict: Any, summary: str) -> None:
+        value = verdict if isinstance(verdict, dict) else {}
+        review = value.get("engineering_review")
+        reviewer = review.get("reviewer") if isinstance(review, dict) else None
+        record_review_outcome(
+            workspace, accepted=value.get("status") == "ok" and value.get("deficiencies") == [],
+            summary=summary, reviewer=reviewer if isinstance(reviewer, str) else None,
+            evidence_refs=[str(record_path)], scope=kind, source="convergence-reviewer",
+            content_excerpt=json.dumps(verdict, ensure_ascii=False),
+        )
+
+    traced_final = False
+    for round_index, item in enumerate(history, start=1):
+        if not isinstance(item, dict):
+            continue
+        if isinstance(item.get("verdicts"), list):
+            if round_index == len(history):
+                traced_final = True
+            for reviewer_index, verdict in enumerate(item["verdicts"], start=1):
+                trace_verdict(verdict, f"Convergence reviewer {reviewer_index} returned a verdict in round {round_index}")
+        for field, event_type, label in (("feedback", "agent.feedback", "review feedback"),
+                                         ("fix_result", "agent.result", "fixer result")):
+            if field in item:
+                record_review_observation(
+                    workspace, event_type=event_type,
+                    summary=f"Recorded historical {label} for convergence round {round_index}",
+                    content_excerpt=json.dumps(item[field], ensure_ascii=False),
+                    evidence_refs=[str(record_path)], scope=kind,
+                )
+    # Historical workflow results only retained the final individual verdicts.
+    # Record those when present without inventing missing round evidence.
+    verdicts = result.get("verdicts", rec.get("verdicts"))
+    if not traced_final and isinstance(verdicts, list):
+        for reviewer_index, verdict in enumerate(verdicts, start=1):
+            trace_verdict(verdict, f"Convergence reviewer {reviewer_index} returned a final verdict")
+
+
+def _master_review_scope(workspace: Path) -> tuple[list[str], list[str]]:
+    """Use the Stop audit's authoritative integrated scope, never reviewer claims."""
+    try:
+        source = _ROOT / "hooks" / "pipeline-completion-audit.py"
+        spec = importlib.util.spec_from_file_location("ct6_master_review_scope", source)
+        if spec is None or spec.loader is None:
+            return [], ["cannot load the integrated master review scope"]
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module._master_changed_artifacts(workspace / ".architect-team")
+    except Exception as exc:
+        return [], [f"cannot establish integrated master review scope ({type(exc).__name__}: {exc})"]
 
 
 def record(workspace: Path, kind: str, result: Dict[str, Any]) -> Dict[str, Any]:
@@ -144,7 +271,36 @@ def record(workspace: Path, kind: str, result: Dict[str, Any]) -> Dict[str, Any]
     gid = gate_id_for(kind)
     entry = next((e for e in entries if isinstance(e, dict) and e.get("gate_id") == gid), None)
     expected = entry.get("reviewers") if isinstance(entry, dict) else None
-    converged, reasons = evaluate(result, expected if isinstance(expected, int) else None)
+    required, policy_gaps = engineering_contract_status(workspace)
+    required = required and kind == "master-review"
+    required = required or _has_engineering_review(result)
+    if isinstance(entry, dict) and "engineering_review_contract" in entry:
+        if type(entry["engineering_review_contract"]) is not int or entry["engineering_review_contract"] != 1:
+            policy_gaps.append("declared engineering_review_contract is unsupported")
+        required = True
+    master_required = required and kind == "master-review"
+    marker_path = workspace / ".architect-team" / "active-run.json"
+    marker = {}
+    if master_required and not policy_gaps:
+        try:
+            marker = json.loads(marker_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            policy_gaps.append("master engineering review requires its run marker and lead identity")
+    producer = marker.get("session_id") if isinstance(marker, dict) else None
+    if master_required and not (isinstance(producer, str) and producer.strip()):
+        policy_gaps.append("master engineering review requires the lead session identity")
+    required_artifacts = None
+    if master_required:
+        required_artifacts, scope_gaps = _master_review_scope(workspace)
+        policy_gaps.extend(scope_gaps)
+    converged, reasons = evaluate(
+        result, expected if isinstance(expected, int) else None,
+        workspace=workspace, engineering_required=required,
+        expected_producer=producer if isinstance(producer, str) and producer.strip() else None,
+        required_artifacts=required_artifacts,
+    )
+    reasons.extend(policy_gaps)
+    converged = converged and not reasons
     stamp = _utc_now_iso().replace(":", "").replace("-", "")
     out_dir = workspace / RECORDS_RELATIVE
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -162,20 +318,32 @@ def record(workspace: Path, kind: str, result: Dict[str, Any]) -> Dict[str, Any]
         "reasons": reasons,
         "result": result,
     }
+    if required:
+        payload["engineering_review_contract"] = 1
     out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    _trace_review_rounds(workspace, kind, result, out)
     summary: Dict[str, Any] = {
         "gate_id": gid, "record_path": str(out), "converged": converged,
         "reasons": reasons, "declared": entry is not None, "satisfied": False,
     }
     if entry is None:
         summary["reasons"] = reasons + [f"gate {gid} was never declared; declare it before the loop"]
+        record_review_outcome(workspace, accepted=False, summary="Convergence result lacked a declared gate", evidence_refs=[str(out)], gaps=summary["reasons"], scope=kind)
         return summary
+    if required and "engineering_review_contract" not in entry:
+        entry["engineering_review_contract"] = 1
     if not converged:
+        # A failed re-review invalidates an earlier green for the same gate.
+        entry.pop("satisfied_at", None)
+        entry.pop("evidence_path", None)
+        _write_registry(registry, entries)
+        record_review_outcome(workspace, accepted=False, summary="Convergence review did not pass", evidence_refs=[str(out)], gaps=reasons, scope=kind)
         return summary
     entry["satisfied_at"] = _utc_now_iso()
     entry["evidence_path"] = str(out)
     _write_registry(registry, entries)
     summary["satisfied"] = True
+    record_review_outcome(workspace, accepted=True, summary="Convergence review passed", evidence_refs=[str(out)], scope=kind)
     return summary
 
 

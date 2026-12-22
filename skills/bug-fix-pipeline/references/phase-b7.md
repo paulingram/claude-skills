@@ -1,5 +1,14 @@
 # Phase B7 — Archive + Report
 
+Before the final report on a new-contract run, obtain an independent master
+engineering audit of the current integrated fix, including lead changes and
+review remediation. Use the shared platform/engineering discipline and existing
+master-review tier; write `.architect-team/master-review/audit-<timestamp>.json`
+with `engineering_review`. A resolved symptom alone does not establish quality
+or platform fit. Record the review, feedback, re-tests, and acceptance in the
+decision trace. After final edits, run the completion audit with `--check --final`
+before B8 ships or marks the run complete.
+
 On `bug-resolved` at B6 (AND the v2.21.0 target-element gate passing):
 
 1. Run `openspec archive <bug-slug>` to merge the spec deltas into `openspec/specs/`.

@@ -32,7 +32,24 @@ Same flow as `architect-team-pipeline` Phase 8 — **documentation-currency gate
 2. **Audit — the Lead creates a `system-architect` task** in Documentation Currency Audit mode (teams mode) OR dispatches the `system-architect` subagent in that mode (subagents mode). Unchanged from v0.9.15. Independent verification.
 3. **Gate.** `pipeline-completion-audit.py` blocks the commit until the audit verdict is `overall: pass` — same enforcement as the main pipeline.
 
-The completion audit verifies the bug-fix loop closed cleanly — every iteration's SR resolved, the final QA-replay verdict is `bug-resolved`, the master-review audit verdict at B7 (if any) is `pass`, the doc-currency audit verdict is `pass`, no escalation marker pending.
+The completion audit verifies the bug-fix loop closed cleanly — every iteration's SR resolved, the final QA-replay verdict is `bug-resolved`, the master-review audit verdict at B7 is `pass` (required for new-contract runs; legacy runs retain their existing optional-audit behavior), the doc-currency audit verdict is `pass`, no escalation marker pending.
+
+### Independent final engineering acceptance
+
+After all deliverable edits, documentation updates, archive steps, and tests,
+obtain the independent final engineering audit required by new-contract runs.
+Review the complete integrated diff from the recorded `baseline_sha`, including
+lead-authored work, new files, deletions, and the final documentation/manifest.
+Use the existing master-review tier and the shared
+`platform-engineering-discipline.md` contract: objectives, engineering quality,
+platform context and skill use, performance evidence, independent identities,
+and current artifact bindings. Write the audit under
+`.architect-team/master-review/` and record each reviewer verdict, feedback,
+re-test, and acceptance in the decision trace.
+
+Before commit, push, merge, or final completion, run `$(command -v python3 || command -v python) "${CLAUDE_PLUGIN_ROOT}/hooks/pipeline-completion-audit.py" --check --final`.
+Missing, stale, or failing evidence blocks shipping. Any later artifact change
+or rebase requires refreshed review bindings and affected checks before shipping.
 
 The commit message format:
 

@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent
 HOOKS = ROOT / "hooks"
 sys.path.insert(0, str(HOOKS))
 from hooks import (
+    decision_trace,
     deletion_guard,
     pretool_skill_gate,
     pretool_unilateral_override_guard,
@@ -253,7 +254,7 @@ def log_activity(payload, name=None):
         pending.unlink()
 
 
-def dispatch(payload):
+def _dispatch(payload):
     event = payload["hook_event_name"]
     if event == "SessionStart":
         return start(payload)
@@ -312,6 +313,31 @@ def dispatch(payload):
                 os.environ["CT6_TASKS_ROOT"] = str(empty)
             return run_hook("pipeline-completion-audit.py", payload)
     raise ValueError(f"unknown hook {event}")
+
+
+def dispatch(payload):
+    """Trace observable lifecycle events without changing gate decisions."""
+    decision_trace.best_effort_event(payload, Path.cwd())
+    try:
+        result = _dispatch(payload)
+    except Blocked:
+        decision_trace.best_effort_record(
+            Path.cwd(), event_type="review.result",
+            summary="Codex lifecycle gate rejected the requested action",
+            outcome="rejected", session_id=payload.get("session_id"),
+            agent_id=payload.get("agent_id"), task_id=payload.get("task_id"),
+            metadata={"check_name": payload.get("hook_event_name"), "verdict": "blocked"},
+        )
+        raise
+    if isinstance(result, dict) and result.get("decision") == "block":
+        decision_trace.best_effort_record(
+            Path.cwd(), event_type="review.result",
+            summary="Codex completion audit kept the run open",
+            outcome="rejected", session_id=payload.get("session_id"),
+            agent_id=payload.get("agent_id"),
+            metadata={"check_name": payload.get("hook_event_name"), "verdict": "blocked"},
+        )
+    return result
 
 
 if __name__ == "__main__":

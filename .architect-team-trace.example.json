@@ -1,0 +1,37 @@
+{
+  "schema": "decision-trace-config/v1",
+  "enabled": true,
+  "max_file_bytes": 5242880,
+  "max_event_bytes": 16384,
+  "retention_days": 30,
+  "cloud": {
+    "enabled": false,
+    "timeout_seconds": 10,
+    "batch_size": 100,
+    "destinations": [
+      {
+        "id": "audit-aws",
+        "provider": "aws",
+        "enabled": false,
+        "region": "us-east-1",
+        "log_group": "/ct6/decisions",
+        "log_stream": "development"
+      },
+      {
+        "id": "audit-azure",
+        "provider": "azure",
+        "enabled": false,
+        "endpoint": "https://example.eastus-1.ingest.monitor.azure.com",
+        "rule_id": "dcr-replace-with-existing-immutable-id",
+        "stream": "Custom-CT6Decisions"
+      },
+      {
+        "id": "audit-gcp",
+        "provider": "gcp",
+        "enabled": false,
+        "project": "example-project",
+        "log_name": "ct6-decisions"
+      }
+    ]
+  }
+}

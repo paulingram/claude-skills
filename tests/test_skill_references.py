@@ -134,7 +134,10 @@ EXTRACTIONS = {
     #   v4.1.2 description compression: 41783 -> 41510. The frontmatter
     #     description shrank from 579 to 306 chars (trigger-first rewrite of
     #     every skill description); the body is byte-for-byte unchanged.
-    "common-pipeline-conventions": ("auto-worktree-lifecycle", 259290, 41510),
+    #   Platform review / trace addition: 41510 -> 43558 (+2048). Three ranked
+    #     rules, two required-read stubs, and reference-index entries; the full
+    #     protocols remain in chapters. The original 259290 cap is UNCHANGED.
+    "common-pipeline-conventions": ("auto-worktree-lifecycle", 259290, 43558),
 }
 
 # the STOP pointer's cited-path grammar: > **STOP.** ... Read `<path>` ...

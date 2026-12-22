@@ -45,6 +45,22 @@ Markdown (skills/agents/commands), JSON (plugin/marketplace/hooks metadata), Pyt
 - `tests/` — the pytest self-test suite (fixtures under `tests/fixtures/`).
 - `docs/` — the maps, the rubrics, `ETHOS.md`, `CAPABILITY_INDEX.md`, `RELEASE_HISTORY.md`, `measurements/` (recorded suite brackets), `proposals/`.
 
+## Platform review and operational trace
+
+The shared chapters `platform-engineering-discipline.md` and `decision-trace.md`
+under `skills/common-pipeline-conventions/references/` are required reads for
+all roles. `hooks/review_evidence_schema.py` validates the additive engineering
+contract; fresh run markers carry version 1 and a run-start Git baseline.
+Task/idle and final master/convergence checks enforce independent identities,
+objective/quality/platform/performance evidence, and current artifact coverage.
+Legacy active unversioned runs retain their existing validation path.
+
+`hooks/decision_trace.py` is the stdlib local writer/reader/CLI wired to existing
+hook events; `hooks/trace_cloud.py` exports explicitly to existing AWS, Azure,
+or GCP destinations. Runtime trace/config remains Git-excluded under
+`.architect-team/`. Logging failure never changes engineering acceptance.
+Codex builds the same source contract and invokes the same shared hooks.
+
 ## Recent releases
 
 The full per-version narrative lives in [`CHANGELOG.md`](CHANGELOG.md); only the three most recent releases are digested here.

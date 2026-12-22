@@ -21,7 +21,24 @@ Emit a summary report at `<cwd>/.architect-team/runs/ux-test-<persona-slug>-<ts>
 
 **Declared-gates ship check (v3.47.0).** Before the commit + push below, walk `<workspace>/.architect-team/declared-gates.json`: every entry must carry `satisfied_at` and an `evidence_path` that exists and is non-empty. A UX-test run declares gates in exactly the place they are easiest to lose — "we close this out once every distilled flow has run against the live target" — so an unsatisfied entry blocks the close-out until the named check runs and its output is cited. Absent registry is fail-open. Canonical rule: `common-pipeline-conventions` `## Declared-gates discipline (v3.47.0)`.
 
-Persist the report; auto-mine to MemPalace (`--room ux-test-reports`); auto-commit + push per the Phase 8 default-branch guard discipline, the commit authored as the checkout's RECORDED person per `common-pipeline-conventions` `## Git commit identity discipline (v3.67.0)` (the `git_identity.py git --` wrapper or the explicit `-c user.name= -c user.email=` pair — never a default author) (feature branch `architect-team/ux-test-<persona-slug>` unless `--allow-push-to-default`). **Immediately after the commit succeeds**, emit a `git_commit` notification (best-effort, per `## Notifications`) with the new commit's SHA — same wiring as the main pipeline's Phase 8 commit:
+### Independent final engineering acceptance
+
+After all deliverable edits, documentation updates, archive steps, and tests,
+obtain the independent final engineering audit required by new-contract runs.
+Review the complete integrated diff from the recorded `baseline_sha`, including
+lead-authored work, new files, deletions, and the final documentation/manifest.
+Use the existing master-review tier and the shared
+`platform-engineering-discipline.md` contract: objectives, engineering quality,
+platform context and skill use, performance evidence, independent identities,
+and current artifact bindings. Write the audit under
+`.architect-team/master-review/` and record each reviewer verdict, feedback,
+re-test, and acceptance in the decision trace.
+
+Before commit, push, merge, or final completion, run `$(command -v python3 || command -v python) "${CLAUDE_PLUGIN_ROOT}/hooks/pipeline-completion-audit.py" --check --final`.
+Missing, stale, or failing evidence blocks shipping. Any later artifact change
+or rebase requires refreshed review bindings and affected checks before shipping.
+
+Persist the report before the engineering audit above, then auto-mine to MemPalace (`--room ux-test-reports`); auto-commit + push per the Phase 8 default-branch guard discipline, the commit authored as the checkout's RECORDED person per `common-pipeline-conventions` `## Git commit identity discipline (v3.67.0)` (the `git_identity.py git --` wrapper or the explicit `-c user.name= -c user.email=` pair — never a default author) (feature branch `architect-team/ux-test-<persona-slug>` unless `--allow-push-to-default`). **Immediately after the commit succeeds**, emit a `git_commit` notification (best-effort, per `## Notifications`) with the new commit's SHA — same wiring as the main pipeline's Phase 8 commit:
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/notify/notify.py" git_commit --project <name> --commit <commit-sha> --details "<the UX-test report + flow specs this commit ships>" || python "${CLAUDE_PLUGIN_ROOT}/scripts/notify/notify.py" git_commit --project <name> --commit <commit-sha> --details "<the UX-test report + flow specs this commit ships>"

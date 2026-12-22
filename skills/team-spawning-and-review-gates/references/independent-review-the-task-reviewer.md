@@ -1,5 +1,13 @@
 # Independent review — the task-reviewer
 
+Apply the platform/engineering contract to every new run, including work the
+lead produced directly. Review the actual objective, engineering quality,
+platform fit, and performance claims with current-artifact bindings; write
+`independent_review.engineering_review` as specified in the review-evidence
+reference. A legacy set of pass strings cannot satisfy a new-contract gate.
+Log the review result, then let the parent record acceptance or send actionable
+feedback. A later edit requires renewed review of the affected evidence.
+
 The 17 top-level evidence fields are the teammate's **self-review**. A self-review is a producer checking its own work — the last producer-is-own-checker gap in the pipeline. The `PostToolUse(TaskUpdate)` hook does shape validation: it can confirm the evidence file is well-formed JSON with `"pass"` values; it cannot confirm those values are *true*. A teammate could write a perfectly-conformant evidence file that lies, and on shape validation alone the gate would open.
 
 So the gate does not open on the self-review. After the teammate writes its self-review and signals its task complete, the orchestrator dispatches an independent **`task-reviewer`** agent (Phase 3 of `architect-team-pipeline`). The dispatch:

@@ -4,6 +4,7 @@ from __future__ import annotations
 from tests.helpers.surfaces import agent_surface, skill_surface, surface_read
 
 import json
+import re
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -104,26 +105,28 @@ def test_pretool_hook_registered_in_hooks_json() -> None:
 
 
 def test_pretool_hook_uses_guardrail_script() -> None:
-    # Two PreToolUse hooks now coexist, each on its own matcher: the v3.0.0
-    # unilateral-override guard on Edit/Write/NotebookEdit (source-edit bypass),
-    # and the skill-invocation hard-gate on the "*" matcher (real-time skill
-    # enforcement). Assert each matcher routes to the correct script.
+    # Keep every enforcement hook, with the observational trace beside the
+    # wildcard skill gate. Exact inventories catch a removed/replaced guard
+    # as well as a duplicate or unexpected script.
     hooks = json.loads((REPO_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))
     expected_by_matcher = {
-        "Edit": "pretool_unilateral_override_guard.py",
-        "Write": "pretool_unilateral_override_guard.py",
-        "NotebookEdit": "pretool_unilateral_override_guard.py",
-        "*": "pretool_skill_gate.py",
-        "Bash": "deletion_guard.py",  # v4.0.0 deletion recoverability guard
+        "Edit": {"pretool_unilateral_override_guard.py"},
+        "Write": {"pretool_unilateral_override_guard.py"},
+        "NotebookEdit": {"pretool_unilateral_override_guard.py"},
+        "*": {"pretool_skill_gate.py", "decision_trace.py"},
+        "Bash": {"deletion_guard.py"},  # v4.0.0 deletion recoverability guard
     }
     for entry in hooks["hooks"]["PreToolUse"]:
         expected = expected_by_matcher.get(entry["matcher"])
         assert expected is not None, f"unexpected PreToolUse matcher {entry['matcher']!r}"
+        actual = []
         for hook in entry["hooks"]:
-            assert expected in hook["command"], (
-                f"PreToolUse[{entry['matcher']}] should route to {expected}, "
-                f"got {hook['command']!r}"
-            )
+            match = re.search(r'/hooks/([\w-]+\.py)"$', hook["command"])
+            assert match is not None, f"unexpected hook command {hook['command']!r}"
+            actual.append(match.group(1))
+        assert set(actual) == expected and len(actual) == len(expected), (
+            f"PreToolUse[{entry['matcher']}] should route to {expected}, got {actual}"
+        )
 
 
 def test_pretool_hook_uses_polyglot_python_pattern() -> None:

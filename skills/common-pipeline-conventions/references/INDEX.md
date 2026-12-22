@@ -16,6 +16,8 @@ the file was opened, not that it was understood.
 
 | Before | Read | You will know |
 |---|---|---|
+| always | `skills/common-pipeline-conventions/references/platform-engineering-discipline.md` | which supplied platform skills and current runtime constraints govern the solution, and what every independent review must verify |
+| always | `skills/common-pipeline-conventions/references/decision-trace.md` | how decisions, user clarification, agent handoffs, reviews, and tests enter the local audit trail |
 | always | `skills/common-pipeline-conventions/references/skill-invocation-discipline.md` | why a lane is driven through the Skill tool, never by hand |
 | always | `skills/common-pipeline-conventions/references/unbounded-solving-discipline.md` | when a loop may stop and what counts as a named missing input |
 | always | `skills/common-pipeline-conventions/references/run-continuity-discipline.md` | how a run survives a session boundary and how to resume it |

@@ -16,6 +16,24 @@ If there's no SessionStart context, verify hook trust with the user before claim
 
 ## Execute the command
 
+Before design, implementation, optimization, or delegation, use `ct6.py read`
+to load `skills/common-pipeline-conventions/references/platform-engineering-discipline.md`
+and `skills/common-pipeline-conventions/references/decision-trace.md`. Discover
+and load supplied platform-specific Codex skills through their actual interface,
+before generic methods; do not guess a translation of an unavailable Claude
+plugin name. Verify current official guidance against pinned/deployed versions.
+Carry that context into every worker and reviewer brief. The shared engineering
+review applies to lead and worker output, with current-artifact evidence; use
+the shared completion audit's `--check --final` form at final completion.
+
+Use `python3 "$CT6_ROOT/hooks/decision_trace.py"` for semantic logging and local
+review. Supply `--agent-id`/`--parent-agent-id` or `CT6_TRACE_AGENT_ID` when the
+host omits identity. Record assessments, questions/reasons, relevant user
+answers/impact, assignments, results, feedback, acceptance, reviews, and tests.
+Hooks also record lifecycle metadata. Logs/configuration stay local and excluded
+from Git; cloud export requires explicit configuration. Cloud-orchestrated
+ChatGPT Work does not execute this local adapter automatically.
+
 - `$ARGUMENTS` means the user's remaining text, including flags. Parse it as data. Pass arguments individually and quote paths, never evaluate user text as shell code. Run inline command blocks at their specified point. An interactive question uses the available question tool or plain conversation. Offer manual `/compact` where the host lacks programmatic compaction.
 - Every instruction to invoke a CT6 **Skill** means run `python3 "$CT6_ROOT/ct6.py" skill NAME` as a standalone command, substituting the bare skill name from `catalog.json`. Read and follow its full output. This is also the resume procedure after compaction. Use `python3 "$CT6_ROOT/ct6.py" read skills/NAME/references/INDEX.md` and the same **read** command for each required chapter. Increase the shell output limit or read the remainder in chunks if truncated. The post-tool hook records these calls. For a new explicit user invocation, load the requested playbook again. Only the user may invoke `$architect-team:ct6-unlock`, explicitly at the start of a prompt with their reason.
 - Use shell reads, searches and globs for Read, Grep, Glob and LS. Use apply_patch for Edit, Write and notebook source changes. Use the appropriate browser, MCP and search tools for live checks. Report missing capabilities as unverified. Never invent a pass or a review.

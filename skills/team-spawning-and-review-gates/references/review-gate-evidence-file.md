@@ -2,6 +2,58 @@
 
 Path: `<cwd>/.architect-team/reviews/<task-id>.json`.
 
+## Engineering review contract for new runs
+
+The base v7 evidence remains compatible. A new genuine run additionally stamps
+`engineering_review_contract: 1` into its active-run marker; its task and idle
+gates require `independent_review.engineering_review`. An unversioned run
+already active at upgrade keeps legacy validation. Malformed/unsupported
+versions do not silently downgrade. Explicit structured engineering evidence is
+validated whenever supplied, even without a run marker.
+
+The independent reviewer writes this block after inspecting the current diff
+and executing meaningful checks. Its `reviewer` must match the enclosing
+reviewer and differ from every `producers` entry, including the lead when it
+authored work. `artifacts` must cover every `files_changed` path using its current
+SHA-256; a deleted file uses `{ "path": "old/path.py", "deleted": true }` and
+must actually be absent. Re-review affected artifacts after material edits.
+
+The contract's required fields are:
+
+| Field | Evidence required |
+| --- | --- |
+| `version` | Integer `1`. |
+| `reviewer`, `producers` | Actual distinct reviewing/producing identities. |
+| `artifacts` | Current path/hash bindings or verified deletions for the entire reviewed change. |
+| `objectives` | One `{criterion, verdict: "pass", evidence: [...]}` entry per acceptance criterion. |
+| `quality` | `{verdict: "pass", evidence: [...]}` covering correctness, maintainability, failure handling, and relevant project standards. |
+| `platform` | `{verdict: "pass", contexts: [...], evidence: [...]}` with each execution surface's actual constraints. |
+| `performance` | `{status: "measured" | "unmeasured" | "not-applicable", evidence: [...], quality_preserved: true}`; an unmeasured benefit is not a demonstrated speedup. |
+
+Each platform context contains `platform`, `execution_surface`, `version`,
+`version_evidence`, `skill_status`, `skills`, `skill_note`, `sources`,
+`constraints`, and `deviations`. A used skill includes `name`, `source`, and
+`read_evidence`. Official source entries include `reference`, `checked_at`, and
+`compatibility` with the target version. Use `skill_status: "used"` for an
+applicable supplied skill; explain `unavailable` or `not-applicable` specifically.
+Do not label Linux platform fit inapplicable merely because its implementation
+choices are broad. Each deviation states its `reason` and `evidence`.
+
+`hooks/review_evidence_schema.py` is the executable shape contract. Follow
+`skills/common-pipeline-conventions/references/platform-engineering-discipline.md`
+for the review's substance. Nonempty strings alone do not make a finding true.
+Record actual review/test outcomes in the decision trace and retain their output
+artifacts, including rejected findings and subsequent re-tests.
+
+The final master audit and each individual final master-convergence verdict use
+the same object under `engineering_review`. They cover the integrated Git diff
+from the recorded baseline, including lead changes and new files. Aggregate
+reviewer counts alone cannot approve a new-contract master gate. At the final
+boundary run the completion audit with `--check --final`; early exploration
+does not falsely require a finished master audit.
+
+## Base review evidence
+
 The teammate writes this BEFORE its `TaskUpdate` flips the task to `completed`. The `PostToolUse(TaskUpdate)` hook reads it and exits 2 (blocks completion) if it's missing or any field is invalid.
 
 The 17 top-level review fields are the teammate's OWN **self-review** — a cheap first pass that catches the obvious. They do NOT gate on their own: the `independent_review` block (added in v5) is the verdict of an independent `task-reviewer` agent, and the hook requires it present with `reviewer != teammate` and `verdict == "pass"`. See "## Independent review — the task-reviewer" below.

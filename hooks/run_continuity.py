@@ -57,8 +57,8 @@ Kill-switch: ``CT6_RUN_CONTINUITY_DISABLED=1`` disables every run-continuity
 enforcement surface (sticky arm, continuation guard, SessionStart directive)
 without touching the legacy worklist audit.
 
-Fail-open by construction: every reader returns ``None`` / ``False`` /
-``""`` on missing or malformed state; writers swallow ``OSError``. Stdlib-only.
+Continuity readers degrade on missing state and writers swallow ``OSError``.
+New-contract final completion requires a successful review audit. Stdlib-only.
 """
 from __future__ import annotations
 
@@ -76,8 +76,10 @@ from typing import Any
 # definitions, per the test_shared_util single-definition pins) ---------------
 try:  # package shape (repo root on sys.path)
     from hooks.shared_util import _utc_now_iso, load_json as _shared_load_json
+    from hooks.review_evidence_schema import ENGINEERING_REVIEW_CONTRACT, engineering_contract_status
 except ImportError:  # pragma: no cover - bare-module shape (hooks/ on sys.path)
     from shared_util import _utc_now_iso, load_json as _shared_load_json
+    from review_evidence_schema import ENGINEERING_REVIEW_CONTRACT, engineering_contract_status
 
 
 MARKER_FILENAME = "active-run.json"
@@ -356,7 +358,8 @@ def engage_marker(
 
     ``session_id`` falls back to :func:`resolve_session_id` (the environment) so
     the CLI engagement path records the orchestrator session too; when nothing is
-    knowable the field stays null and every session-scoped gate fails open."""
+    knowable the field stays null; new-contract final review then reports the
+    missing lead identity instead of accepting an unattributed review."""
     now = _utc_now_iso()
     session_id = resolve_session_id(session_id)
     existing = read_marker(root)
@@ -366,8 +369,25 @@ def engage_marker(
         if session_id:
             marker["session_id"] = session_id
     else:
+        # Capture once before the run writes implementation artifacts. All
+        # entry lanes share this engagement path, including U0/P0/D-1. A
+        # missing baseline is explicit; a later HEAD must never replace it.
+        baseline = None
+        try:
+            result = subprocess.run(
+                ["git", "rev-parse", "--verify", "HEAD^{commit}"],
+                cwd=str(root), capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=20,
+            )
+            candidate = result.stdout.strip()
+            if result.returncode == 0 and len(candidate) in (40, 64) and all(c in "0123456789abcdef" for c in candidate):
+                baseline = candidate
+        except (OSError, subprocess.SubprocessError):
+            pass
         marker = {
             "schema": 1,
+            "engineering_review_contract": ENGINEERING_REVIEW_CONTRACT,
+            "baseline_sha": baseline,
             "status": "active",
             "skill": skill,
             "session_id": session_id or None,
@@ -469,9 +489,13 @@ def run_fingerprint(root: Path | str) -> str:
     at = root / STATE_DIRNAME
     try:
         for dirpath, dirnames, filenames in os.walk(at):
+            if Path(dirpath) == at:
+                # Trace appends, archives, locks and export checkpoints are
+                # observations of a gate, never progress toward satisfying it.
+                dirnames[:] = [name for name in dirnames if name != "traces"]
             dirnames.sort()
             for name in sorted(filenames):
-                if name in _FINGERPRINT_EXCLUDE:
+                if name in _FINGERPRINT_EXCLUDE or (Path(dirpath) == at and name == "trace-config.json"):
                     continue
                 p = Path(dirpath) / name
                 try:
@@ -501,8 +525,11 @@ def run_fingerprint(root: Path | str) -> str:
     except OSError:
         pass
     try:
+        # A status read must not refresh the index and manufacture progress:
+        # the index's mtime is itself one of the fingerprint inputs above.
         res = subprocess.run(
-            ["git", "status", "--porcelain"],
+            ["git", "--no-optional-locks", "status", "--porcelain", "--", ".",
+             ":(exclude).architect-team/traces", ":(exclude).architect-team/trace-config.json"],
             cwd=str(root), capture_output=True, text=True,
             encoding="utf-8", errors="replace", timeout=20,
         )
@@ -837,20 +864,23 @@ def _worklist_blocks_completion(root: Path) -> bool:
 
     --mark-complete is guarded by the same deterministic audit Phase 8 runs
     before the auto-commit, so the lifecycle escape hatch cannot silently
-    bless a run with open worklist debt (review remediation #7). Fail-open:
-    a missing audit script / subprocess problem never blocks the CLI."""
+    bless a run with open worklist debt (review remediation #7). New-contract
+    runs fail closed if the audit cannot execute; historical markers retain
+    their previous failure behavior."""
+    required, policy_gaps = engineering_contract_status(root)
+    fail_closed = required or bool(policy_gaps)
     try:
         audit = Path(__file__).resolve().parent / "pipeline-completion-audit.py"
         if not audit.exists():
-            return False
+            return fail_closed
         res = subprocess.run(
-            [sys.executable, str(audit), "--check"],
+            [sys.executable, str(audit), "--check", "--final"],
             cwd=str(root), capture_output=True, text=True,
             encoding="utf-8", errors="replace", timeout=180,
         )
-        return res.returncode == 2
+        return res.returncode != 0 if fail_closed else res.returncode == 2
     except (OSError, subprocess.SubprocessError):
-        return False
+        return fail_closed
 
 
 def main(argv: list[str]) -> int:
@@ -930,8 +960,10 @@ def main(argv: list[str]) -> int:
                     break
                 if "=" in tok:
                     k, v = tok.split("=", 1)
-                    if k in ("schema", "status"):  # lifecycle transitions have
-                        continue                   # dedicated verbs; never --set
+                    if k in ("schema", "status", "baseline_sha", "engineering_review_contract"):
+                        # Lifecycle verbs own transitions; fresh engagement
+                        # owns the immutable policy and pre-work baseline.
+                        continue
                     fields[k] = v
             if not fields:
                 print("run_continuity: --set requires k=v pairs", file=sys.stderr)

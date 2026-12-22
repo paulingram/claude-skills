@@ -170,5 +170,7 @@ def test_record_module_is_ascii_and_stdlib():
     src.encode("ascii")
     for line in src.splitlines():
         if line.startswith(("import ", "from ")):
+            if line.startswith("from hooks.review_evidence_schema import "):
+                continue  # The one shared in-repo review contract; no third-party dependency.
             mod = line.split()[1].split(".")[0]
             assert mod in {"__future__", "argparse", "importlib", "json", "sys", "datetime", "pathlib", "typing"}, line

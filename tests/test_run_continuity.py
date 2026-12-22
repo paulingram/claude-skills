@@ -150,6 +150,41 @@ def test_fingerprint_excludes_self_and_liveness_files(workspace: Path) -> None:
     )
 
 
+def test_observational_trace_churn_does_not_reset_no_progress_guard(tmp_path: Path) -> None:
+    from hooks import decision_trace
+    from hooks.review_evidence_schema import record_review_outcome
+
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    source = tmp_path / "example.py"
+    source.write_text("value = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "example.py"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                    "commit", "-qm", "baseline"], cwd=tmp_path, check=True)
+    at = tmp_path / ".architect-team"
+    at.mkdir()
+    (at / "intake-state.json").write_text("{}", encoding="utf-8")
+    before = rc.run_fingerprint(tmp_path)
+    counts = []
+    for _ in range(3):
+        record_review_outcome(tmp_path, accepted=False, summary="Unchanged gate rejected", gaps=["Missing review"])
+        fingerprint = rc.run_fingerprint(tmp_path)
+        assert fingerprint == before
+        counts.append(rc.note_continuation_block(tmp_path, fingerprint, "same-user-prompt"))
+    assert counts == [0, 1, 2]
+    decision_trace.archive(tmp_path, all_segments=True)
+    (at / "traces/export-state.json").write_text('{"acknowledged_event_ids": ["event-1"]}', encoding="utf-8")
+    (at / "traces/.export.lock").write_text("export in progress", encoding="utf-8")
+    assert rc.run_fingerprint(tmp_path) == before, "archive/export housekeeping must not imitate progress"
+
+    # Positive controls: reviewer evidence and actual source work still count.
+    (at / "reviews").mkdir()
+    (at / "reviews/T-1.json").write_text('{"verdict": "pass"}', encoding="utf-8")
+    after_review = rc.run_fingerprint(tmp_path)
+    assert after_review != before
+    source.write_text("value = 2\n", encoding="utf-8")
+    assert rc.run_fingerprint(tmp_path) != after_review
+
+
 def test_note_continuation_block_counting(workspace: Path) -> None:
     (workspace / ".architect-team").mkdir()
     assert rc.note_continuation_block(workspace, "fp-A", "prompt-1") == 0
@@ -274,12 +309,17 @@ def _cli(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_cli_status_engage_set_complete(workspace: Path) -> None:
+def test_cli_status_engage_set_complete_for_legacy_run(workspace: Path) -> None:
     r = _cli(["--status"], workspace)
     assert r.returncode == 0 and json.loads(r.stdout)["active"] is False
 
     r = _cli(["--engage", "architect-team-pipeline"], workspace)
     assert r.returncode == 0 and json.loads(r.stdout)["status"] == "active"
+    # This test covers the historical lifecycle. New runs have an independent
+    # engineering-review final gate, exercised in test_engineering_review_contract.
+    marker = json.loads(r.stdout)
+    marker.pop("engineering_review_contract", None)
+    rc.marker_path(workspace).write_text(json.dumps(marker), encoding="utf-8")
 
     r = _cli(["--set", "phase=Phase 5", "slug=my-feature"], workspace)
     assert r.returncode == 0
