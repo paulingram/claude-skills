@@ -1,4 +1,4 @@
-"""Build a standalone local Codex marketplace from CT6's tracked sources."""
+"""Build a standalone Claude or Codex marketplace from CT6's tracked sources."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -25,36 +26,10 @@ RUNTIME = {
     "workflows",
     "docs",
 }
-# Each value names the source contracts covered by bridge.py or ct6.py.
-# Keep these explicit so that a future Claude hook cannot silently disappear.
-HOOKS = {
-    "PreToolUse": {"pretool_skill_gate", "pretool_unilateral_override_guard", "deletion_guard", "decision_trace"},
-    "PostToolUse": {"review-gate-task", "pretool_skill_gate", "decision_trace"},
-    "SessionStart": {"sessionstart-run-continuity", "decision_trace"},
-    "Stop": {"pipeline-completion-audit", "timings_log", "decision_trace"},
-    "SubagentStart": {"timings_log", "decision_trace"},
-    "SubagentStop": {"teammate-idle-check", "timings_log", "decision_trace"},
-    "PreCompact": {"precompact-closeout", "decision_trace"},
-    "TaskCreated": {"timings_log", "decision_trace"},
-    "TaskCompleted": {"review-gate-task", "timings_log", "decision_trace"},
-    "TeammateIdle": {"teammate-idle-check", "decision_trace"},
-}
-EVENTS = [event for event in HOOKS if event not in {"TaskCreated", "TaskCompleted", "TeammateIdle"}]
+if __package__ in (None, ""):
+    sys.path.insert(0, str(ROOT))
 
-
-def check_wiring(path):
-    wiring = json.loads(path.read_text(encoding="utf-8"))["hooks"]
-    current = {}
-    for event, groups in wiring.items():
-        current[event] = set()
-        for group in groups:
-            for hook in group["hooks"]:
-                match = re.search(r"/hooks/([a-zA-Z0-9_-]+)\.py", hook.get("command", ""))
-                if not match:
-                    raise ValueError(f"unmapped {event} hook: {hook}")
-                current[event].add(match[1])
-    if current != HOOKS:
-        raise ValueError("Claude hook wiring changed. Review the Codex adapter before shipping.")
+from scripts.setup.host_wiring import check_wiring, codex_hooks
 
 
 def write(path, text):
@@ -148,11 +123,7 @@ def skill(dest, name, meta, body, implicit):
         write(dest / "agents/openai.yaml", "policy:\n  allow_implicit_invocation: false\n")
 
 
-def build(out, models=None):
-    models = models or {}
-    manifest = json.loads((ROOT / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
-    slug = manifest["name"]
-    plugin = out / "plugins" / slug
+def tracked_sources():
     files = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
     for folder, pattern in (
         ("skills", "*/SKILL.md"),
@@ -165,13 +136,44 @@ def build(out, models=None):
             if path.relative_to(ROOT).as_posix() not in files:
                 raise ValueError(f"untracked entry point: {path}. Add it to Git before building.")
     for rel in filter(None, files):
-        source = ROOT / rel
-        if (
-            Path(rel).parts[0] not in RUNTIME
-            and rel not in {"LICENSE", "README.md", "CHANGELOG.md"}
-            and not rel.endswith(".example.json")
-        ):
+        parts = Path(rel).parts
+        if ".architect-team" in rel.casefold().split("/"):
+            raise ValueError("private factory state cannot ship")
+        common = parts[0] in RUNTIME or rel in {"LICENSE", "README.md", "CHANGELOG.md"} or (
+            len(parts) == 1 and rel.endswith(".example.json")
+        )
+        if not common and parts[0] not in {".claude", ".claude-plugin", "codex"}:
             continue
+        source = ROOT / rel
+        if source.resolve() != source or not source.is_file():
+            raise ValueError(f"expected a regular tracked file: {rel}")
+        yield rel, common
+
+
+def build_claude(out):
+    # Keep the repository's maintainer instruction file out of installed
+    # context. The constitution and role briefs live in the shipped skills.
+    for rel, common in tracked_sources():
+        if (common or rel.startswith((".claude/", ".claude-plugin/"))
+                or rel in ("codex/README.md", "codex/CODEX.md")):
+            target = out / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / rel, target)
+    check_wiring(out / "hooks/hooks.json")
+    return {name: len(list((out / name).glob(pattern))) for name, pattern in (
+        ("skills", "*/SKILL.md"), ("commands", "*.md"), ("agents", "*.md")
+    )}
+
+
+def build(out, models=None):
+    models = models or {}
+    manifest = json.loads((ROOT / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+    slug = manifest["name"]
+    plugin = out / "plugins" / slug
+    for rel, common in tracked_sources():
+        if not common:
+            continue
+        source = ROOT / rel
         # Codex tries to auto-migrate bare commands/*.md a second time.
         target = plugin / "source" / rel if rel.startswith("commands/") else plugin / rel
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -271,11 +273,7 @@ def build(out, models=None):
         },
     )
     dump(plugin / ".codex-plugin/plugin.json", manifest)
-    command = '$(command -v python3 || command -v python) "${PLUGIN_ROOT}/bridge.py"'
-    dump(
-        plugin / "codex-hooks.json",
-        {"hooks": {event: [{"hooks": [{"type": "command", "command": command}]}] for event in EVENTS}},
-    )
+    dump(plugin / "codex-hooks.json", {"hooks": codex_hooks()})
     dump(
         out / ".agents/plugins/marketplace.json",
         {
@@ -297,6 +295,7 @@ def build(out, models=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="new marketplace directory")
+    parser.add_argument("--host", choices=("claude", "codex"), default="codex")
     parser.add_argument(
         "--model",
         action="append",
@@ -305,6 +304,8 @@ def main():
         help="map a Claude role tier to a configured Codex model, repeatable",
     )
     args = parser.parse_args()
+    if args.host == "claude" and args.model:
+        parser.error("--model applies only to Codex role mappings")
     out = args.output.resolve()
     models = {}
     for pair in args.model:
@@ -317,9 +318,12 @@ def main():
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out.parent) as temp:
         stage = Path(temp) / "marketplace"
-        catalog = build(stage, models)
+        if args.host == "claude":
+            counts = build_claude(stage)
+        else:
+            counts = {k: len(v) for k, v in build(stage, models).items()}
         stage.rename(out)
-    print(out, {k: len(v) for k, v in catalog.items()})
+    print(out, counts)
 
 
 if __name__ == "__main__":

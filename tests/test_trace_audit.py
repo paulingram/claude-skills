@@ -1,5 +1,6 @@
 """The history is an independent evidence check, including negative outcomes."""
 import json
+from datetime import datetime, timezone
 
 import pytest
 
@@ -137,6 +138,67 @@ def test_earlier_signoff_cannot_cover_subsequent_failures(tmp_path):
     emit(tmp_path, "test.result", metadata={"check_name": "post-review", "exit_code": 1}, outcome="failed")
     report = audit.reconcile(tmp_path, "run")
     assert report["complete"] and not report["final_acceptance"]
+
+
+def test_bound_intake_reopens_run_review_even_without_a_trace_event(tmp_path):
+    prior = complete(tmp_path)
+    revision = {"revision": "replacement", "rebound_at": datetime.now(timezone.utc).isoformat()}
+    marker = {"run_id": "run", "status": "active", "engineering_review_contract": 1,
+              "engineering_inventory": revision, "engineering_intake": [{"id": "R"}]}
+    intake = {"run_id": "run", "engineering_objectives": marker["engineering_intake"]}
+    for name, data in (("active-run", marker), ("intake-state", intake)):
+        (tmp_path / ".architect-team" / (name + ".json")).write_text(json.dumps(data))
+    # A rebind changes the effective scope even if explicit decision logging
+    # was temporarily disabled. Earlier approvals remain in the archive.
+    log.archive(tmp_path, all_segments=True)
+    emit(tmp_path, "acceptance", outcome="accepted", links=prior)
+    report = audit.reconcile(tmp_path)
+    assert report["complete"] and not report["final_acceptance"]
+    assert {r["code"] for r in report["approval_blockers"]} == {
+        "missing_current_run_test", "missing_current_run_review"}
+    assert "missing_current_run_review" in audit.final_check(tmp_path, marker, intake)[0]
+    assert approve(tmp_path, check(tmp_path))["final_acceptance"]
+    assert audit.final_check(tmp_path, marker, intake) == []
+
+
+@pytest.mark.parametrize("renamed", [False, True])
+def test_task_review_before_retest_does_not_clear_the_failure(tmp_path, renamed):
+    complete(tmp_path)
+    result = next(r["event_id"] for r in log.read_events(tmp_path) if r["event_type"] == "agent.result")
+    failure = check(tmp_path, task_id="T1", code=1)
+
+    def accept_task():
+        review = emit(tmp_path, "review.result", actor="checker", task_id="T1", outcome="accepted", links=[result])
+        emit(tmp_path, "acceptance", task_id="T1", outcome="accepted", links=[result, review])
+
+    accept_task()
+    if renamed:
+        check(tmp_path, name="replay", task_id="T1", links=[failure])
+    else:
+        check(tmp_path, task_id="T1")
+    report = approve(tmp_path, check(tmp_path))
+    assert report["complete"] and not report["final_acceptance"]
+    assert report["approval_blockers"] == [
+        {"code": "unresolved_task_review", "event_id": failure, "task_id": "T1"}]
+    accept_task()
+    assert approve(tmp_path, check(tmp_path))["final_acceptance"]
+
+
+def test_integrated_review_cannot_predate_the_correction(tmp_path):
+    complete(tmp_path)
+    check(tmp_path, code=1)
+    review = emit(tmp_path, "review.result", actor="checker", outcome="accepted")
+    fixed = check(tmp_path)
+    decision = emit(tmp_path, "acceptance", outcome="accepted", links=[review, fixed])
+    report = audit.reconcile(tmp_path, "run")
+    assert report["approval_blockers"] == [{"code": "missing_current_run_review", "event_id": decision}]
+    assert approve(tmp_path, fixed)["final_acceptance"]
+
+
+def test_unidentified_reviewer_cannot_give_approval(tmp_path):
+    complete(tmp_path, reviewer="unknown")
+    report = audit.reconcile(tmp_path, "run")
+    assert not report["final_acceptance"] and "missing_reviewer_identity" in report["gap_counts"]
 
 
 @pytest.mark.parametrize("change", ["plan.changed", "user.response", "agent.feedback", "review.result"])

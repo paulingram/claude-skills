@@ -15,7 +15,7 @@
           ██    ██      ██   ██ ██  ██  ██           ██ ██  ██ ██
           ██    ███████ ██   ██ ██      ██      ███████ ██ ██   ██
 
-                        ─── C T 6 ───   v 4 . 3 . 0
+                        ─── C T 6 ───   v 4 . 4 . 0
 ```
 
 > **CLAUDE TEAM SIX (CT6)** — spec-to-production multi-agent coding pipeline
@@ -36,9 +36,9 @@
 > `/architect-team`, `/architect-team:bug-fix`, `/architect-team:mini`,
 > `/architect-team:inject`). CLAUDE TEAM SIX is the user-facing name.
 
-![version](https://img.shields.io/badge/version-4.3.0-2563EB?style=flat-square)
+![version](https://img.shields.io/badge/version-4.4.0-2563EB?style=flat-square)
 ![license](https://img.shields.io/badge/license-MIT-3FB950?style=flat-square)
-![tests](https://img.shields.io/badge/tests-9535%20passing-3FB950?style=flat-square)
+![tests](https://img.shields.io/badge/tests-9644%20passing-3FB950?style=flat-square)
 ![claude code](https://img.shields.io/badge/Claude%20Code-plugin-7C3AED?style=flat-square)
 
 ## Install and run CT6 in Codex
@@ -155,19 +155,17 @@ the current release's spotlight, below.
 
 ```
 ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
-█▓▒░  ◆  NEW IN v4.3.0  ◆  ░▒▓█
+█▓▒░  ◆  NEW IN v4.4.0  ◆  ░▒▓█
 ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
 ```
 
-### v4.3.0 — Current approvals and platform verification
+### v4.4.0 — Verified upgrades and service checks
 
-Start with the [development flow](docs/CT6-Process-Map.html). Open it locally to explore 18 inputs, follow the six pipelines or locate a source skill. The map shows the review loop, how to handle a failed check and where the decision history goes.
+Use the [installation check](docs/INSTALLATION_VERIFICATION.md) to compare the active installation with the release, update an older enabled local marketplace, and confirm tool activity in a particular session. The portable Claude and Codex packages use the same hook contract. Neither changes hook trust.
 
-Each producer and reviewer uses the supplied platform guidance, including nested catalogs and references beside a skill. Reviews cover each execution platform separately. A faster implementation must preserve correct results, meet its measured target and pass engineering review.
+The [warehouse check](docs/PLATFORM_VERIFICATION.md) verifies a fixed join and aggregates with a fresh request identifier. The [cloud check](docs/CLOUD_VERIFICATION.md) can read back one synthetic event from the intended destination. A lookup by ID sends no new events. Both tools stay offline by default.
 
-New work, a changed requirement or a later failure reopens approval. Resolve findings against the affected task and check, then renew independent review and acceptance of the integrated change. Local evidence stays outside Git.
-
-Use the optional [platform check](docs/PLATFORM_VERIFICATION.md) and [cloud check](docs/CLOUD_VERIFICATION.md) to verify specific connections. Both run offline by default.
+Reviewers must use the required skill on the correct platform. A changed intake, failed check or corrected test requires current evidence before renewed acceptance. Follow the [development flow](docs/CT6-Process-Map.html) for all six routes.
 
 Full detail in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/RELEASE_HISTORY.md`](docs/RELEASE_HISTORY.md).
 

@@ -86,7 +86,7 @@ def record_history(script, run_id):
 
 
 def exercise(plugin, target, directory):
-    codex = plugin != ROOT
+    codex = (plugin / ".codex-plugin/plugin.json").is_file()
     name = ("Codex" if codex else "Claude") + " " + target
     work = directory / name
     state = work / ".architect-team"
@@ -273,18 +273,23 @@ def main():
         raise SystemExit("Run verify_hosts.py from the source checkout containing codex/build.py")
     with tempfile.TemporaryDirectory(prefix="CT6 hosts ") as temp:
         directory = Path(temp).resolve()
+        claude = directory / "Claude marketplace"
+        subprocess.run([sys.executable, "-B", builder, "--host", "claude", claude],
+                       cwd=ROOT, check=True, timeout=120)
         market = directory / "Codex marketplace"
         subprocess.run([sys.executable, "-B", builder, market], cwd=ROOT, check=True, timeout=120)
         codex = market / "plugins/architect-team"
         for hook in HOOKS:
             path = f"hooks/{hook}.py"
-            assert digest(codex / path) == digest(ROOT / path), f"Packaged hook differs: {path}"
+            assert digest(claude / path) == digest(codex / path) == digest(ROOT / path), (
+                f"Packaged hook differs: {path}"
+            )
         for folder in ("skills", "roles"):
             for path in (codex / folder).rglob("*.md"):
                 assert "$" + "{CLAUDE_PLUGIN_ROOT}" not in path.read_text(encoding="utf-8"), path
         with ThreadPoolExecutor(max_workers=3) as pool:
             jobs = [pool.submit(exercise, plugin, target, directory)
-                    for plugin in (ROOT, codex) for target in ("Bauplan", "Snowflake", "Linux")]
+                    for plugin in (claude, codex) for target in ("Bauplan", "Snowflake", "Linux")]
             runs = dict(job.result() for job in jobs)
         assert len(set(runs.values())) == 6, "Run IDs must be unique across hosts and workspaces"
         for name in runs:

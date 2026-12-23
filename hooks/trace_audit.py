@@ -1,17 +1,20 @@
 """Reconcile a run's observable obligations. Never infer answers or approval."""
 from __future__ import annotations
 
+import json
 import os
 from collections import Counter, defaultdict
 from pathlib import Path
 
 try:
     from . import decision_trace as trace
+    from .platform_evidence import resolved
 except ImportError:
     import decision_trace as trace
+    from platform_evidence import resolved
 
 
-def reconcile(workspace: Path | str, run_id: str | None = None) -> dict:
+def reconcile(workspace: Path | str, run_id: str | None = None, *, marker: dict | None = None) -> dict:
     """Report only identifiers and missing relationships, never raw content."""
     root = Path(workspace)
     with trace._Directory.root(root) as directory:
@@ -19,6 +22,8 @@ def reconcile(workspace: Path | str, run_id: str | None = None) -> dict:
             with directory.child(".architect-team") as state:
                 run_id = run_id or trace._context(state).get("run_id")
                 enabled = trace._config(state)["enabled"]
+                if marker is None and enabled and run_id and state._stat("active-run.json"):
+                    marker = json.loads(state.read("active-run.json"))
         else:
             enabled = trace.status(root)["config"]["enabled"]
     if os.environ.get("CT6_TRACE_DISABLED") == "1" or not enabled:
@@ -57,7 +62,11 @@ def reconcile(workspace: Path | str, run_id: str | None = None) -> dict:
             break
         if not page["events"]:
             raise trace.TraceError("cannot complete trace scan")
-    return evaluate(rows, run_id, seen, invalid)
+    # A rebind can happen without plan.changed (including when tracing was
+    # temporarily disabled). Retain the history, but renew the final evidence.
+    inventory = marker.get("engineering_inventory") if marker and marker.get("run_id") == run_id else None
+    rebound = inventory.get("rebound_at") if isinstance(inventory, dict) else None
+    return evaluate(rows, run_id, seen, invalid, rebound)
 
 
 def _withdrawal(row: dict, lead: str | None) -> bool:
@@ -68,7 +77,7 @@ def _withdrawal(row: dict, lead: str | None) -> bool:
 _ADVERSE_RETURNS = {"failed", "rejected", "unverified", "unavailable", "cancelled"}
 
 
-def _task_blockers(ordered: list[dict], by_id: dict, lead: str | None) -> list[dict]:
+def _task_blockers(ordered: list[dict], by_id: dict, lead: str | None, corrected: dict) -> list[dict]:
     """A fresh run review alone cannot settle a rejected task or stale parent verdict."""
     pending, latest = {}, {}
     reviews = defaultdict(set)
@@ -85,10 +94,10 @@ def _task_blockers(ordered: list[dict], by_id: dict, lead: str | None) -> list[d
                 or (kind == "acceptance" and outcome in {"rejected", "unverified"})):
             pending[scope] = event_id
             reviews[scope].clear()
-        elif kind == "test.result" and outcome == "failed":
+        elif kind == "test.result" and (outcome == "failed" or event_id in corrected):
             # Preserve a prior rejection even if this particular check later
-            # leaves scope. Test recovery itself is tracked by check name.
-            pending.setdefault(scope, event_id)
+            # leaves scope. A review before a successful retry is stale.
+            pending.setdefault(scope, corrected.get(event_id, event_id))
             reviews[scope].clear()
         if scope not in pending:
             continue
@@ -116,17 +125,17 @@ def _task_blockers(ordered: list[dict], by_id: dict, lead: str | None) -> list[d
             for scope, key in pending.items()]
 
 
-def _approval_blockers(ordered: list[dict], by_id: dict) -> list[dict]:
+def _approval_blockers(ordered: list[dict], by_id: dict, rebound: str | None) -> list[dict]:
     """A complete history may describe a rejected or superseded delivery."""
     lead = None
     final = None
-    failures = {}
+    failures, corrected = {}, {}
     tests, reviews, producers = {}, set(), set()
     for row in ordered:
         kind, outcome = row["event_type"], row["outcome"]
         scope, event_id = row["task_id"], row["event_id"]
         if kind == "assessment" and not scope and not row["parent_agent_id"] and not lead:
-            if row["agent_id"] and row["decision_id"] and row["rationale"]:
+            if resolved(row["agent_id"]) and row["decision_id"] and row["rationale"]:
                 lead = row["agent_id"]
 
         # A new handoff, changed requirement, or adverse finding makes prior
@@ -145,8 +154,8 @@ def _approval_blockers(ordered: list[dict], by_id: dict) -> list[dict]:
             key = (scope, row["metadata"]["check_name"])
             if outcome == "failed":
                 failures[key] = event_id
-            if outcome == "passed":
-                failures.pop(key, None)
+            if outcome == "passed" and key in failures:
+                corrected[event_id] = failures.pop(key)
             if not scope:
                 # Only the most recent result of a named check can support
                 # acceptance, including when its rerun was unavailable.
@@ -172,10 +181,14 @@ def _approval_blockers(ordered: list[dict], by_id: dict) -> list[dict]:
                 if prior and prior["event_type"] == "test.result":
                     key = (scope, prior["metadata"]["check_name"])
                     if failures.get(key) == target:
+                        if kind == "test.result":
+                            corrected[event_id] = target
                         del failures[key]
+        if event_id in corrected:
+            reviews.clear()
 
     blockers = [{"code": "unresolved_test_failure", "event_id": key} for key in failures.values()]
-    blockers.extend(_task_blockers(ordered, by_id, lead))
+    blockers.extend(_task_blockers(ordered, by_id, lead, corrected))
     if not lead:
         blockers.append({"code": "missing_lead_assessment"})
     if not final:
@@ -183,13 +196,17 @@ def _approval_blockers(ordered: list[dict], by_id: dict) -> list[dict]:
     else:
         if final["agent_id"] != lead or final["parent_agent_id"]:
             blockers.append({"code": "wrong_final_lead", "event_id": final["event_id"]})
+        since = trace._utc(rebound) if rebound is not None else None
+        linked = {k for k in final["related_event_ids"] if k in by_id
+                  and (since is None or trace._utc(by_id[k]["timestamp"]) >= since)}
         for evidence, code in ((set(tests.values()), "missing_current_run_test"), (reviews, "missing_current_run_review")):
-            if evidence.isdisjoint(final["related_event_ids"]):
+            if evidence.isdisjoint(linked):
                 blockers.append({"code": code, "event_id": final["event_id"]})
     return blockers
 
 
-def evaluate(rows: list[dict], run_id: str, seen: set[str], invalid: int) -> dict:
+def evaluate(rows: list[dict], run_id: str, seen: set[str], invalid: int,
+             rebound: str | None = None) -> dict:
     by_type = defaultdict(list)
     children = defaultdict(list)
     by_id = {}
@@ -215,6 +232,8 @@ def evaluate(rows: list[dict], run_id: str, seen: set[str], invalid: int) -> dic
             continue
         if kind == "review.result" and row["metadata"].get("source") in {"review-gate", "convergence-reviewer"}:
             continue
+        if kind == "review.result" and row["outcome"] == "accepted" and not resolved(row["agent_id"]):
+            issue("missing_reviewer_identity", row)
         by_id[row["event_id"]] = row
         by_type[kind].append(row)
     timestamps = {key: trace._utc(row["timestamp"]) for key, row in by_id.items()}
@@ -343,7 +362,7 @@ def evaluate(rows: list[dict], run_id: str, seen: set[str], invalid: int) -> dic
         ):
             issue("test_exit_mismatch", matched)
 
-    blockers = _approval_blockers(sorted(by_id.values(), key=lambda r: timestamps[r["event_id"]]), by_id)
+    blockers = _approval_blockers(sorted(by_id.values(), key=lambda r: timestamps[r["event_id"]]), by_id, rebound)
     return {"schema": "decision-trace-audit/v1", "run_id": run_id,
             "complete": not counts, "status": "incomplete" if counts else "complete",
             "events": len(seen), "final_acceptance": not blockers and not counts,
@@ -374,7 +393,7 @@ def final_check(root: Path, marker: dict, intake: dict) -> list[str]:
     run_id, intake_id = marker.get("run_id"), intake.get("run_id")
     if (structured and not run_id) or ((structured or (run_id and intake_id)) and run_id != intake_id):
         return ["Decision audit requires the same run ID in the active marker and intake."]
-    report = reconcile(root, run_id)
+    report = reconcile(root, run_id, marker=marker)
     if report["complete"]:
         if report["final_acceptance"]:
             return []

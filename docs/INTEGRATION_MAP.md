@@ -12,8 +12,10 @@ note: "Doc refresh 2026-11-09 for v4.1.0 — quiet-holds-and-the-users-release: 
 
 | Seam | Contract and behavior |
 | --- | --- |
+| Marketplace → installed host | [Installation check](INSTALLATION_VERIFICATION.md) compares version, release files and routing. Upgrades require the enabled local source and explicit selection. |
+| Host → activity evidence | Automatic events carry the package version, host and root context. The session check matches a tool pair within the same run and session. |
 | Supplied skill → execution surface | Match the relevant platform, bind skill and reference digests per actor, and review each platform separately. |
-| Optional service checks → operator | [Warehouse checks](PLATFORM_VERIFICATION.md) require a named profile for hosted SQL. The [log probe](CLOUD_VERIFICATION.md) sends a single synthetic event to an explicitly enabled test log. Both require `--live` for network access. |
+| Optional service checks → operator | [Warehouse checks](PLATFORM_VERIFICATION.md) require a named profile for hosted SQL. The [log probe](CLOUD_VERIFICATION.md) can confirm an exact synthetic event in the destination or repeat the lookup without a write. Both require `--live` for network access. |
 | Intake → independent reviewers | `platform_evidence.py` binds objective IDs, catalog revision, per-actor skill receipts and comparable measurements. |
 | Trace → final acceptance | `trace_audit.py` reconciles observed checks and agent returns against explicit decisions in current and archived segments. |
 | Worktree → scheduler | `trace_delivery.py` carries outstanding delivery through verified local snapshots with separate destination receipts. |

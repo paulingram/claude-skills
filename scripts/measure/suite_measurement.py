@@ -47,10 +47,9 @@ What it deliberately does NOT cover, named rather than left to be discovered:
   every untracked file is unbounded in an arbitrary checkout (an untracked venv, a
   build directory) for a case that does not move a suite count, so the precise
   boundary is content-only, not "untracked files are invisible".
-* **Gitignored paths.** Git cannot see them without an explicit walk, and in THIS
-  repo the ignored `.architect-team/` tree holds fixtures five committed tests
-  hard-require. That blind spot is precisely why `MACHINE_BOUND_CAVEAT` rides in
-  every artifact instead of living in a reader's memory.
+* **Gitignored paths.** The digest excludes ignored files, including local
+  runtime state. Each artifact describes that limitation without assuming
+  which fixtures the measured revision uses.
 * **Anything outside the repo** — the interpreter, installed packages, the clock.
 
 UNKNOWN IS NOT CLEAN
@@ -242,10 +241,10 @@ MEASUREMENT_PATH_PREFIXES = (DURABLE_OUT_DIR + "/", RUNTIME_OUT_DIR + "/")
 #: Every count this repo publishes carries this precondition. It rides in the
 #: artifact so the number is never read as a property of the repo.
 MACHINE_BOUND_CAVEAT = (
-    "Machine-bound: five committed tests hard-require gitignored .architect-team/ "
-    "fixtures and one skips without the local .architect-team-deploy.json, so a "
-    "fresh clone does not reproduce this count. This figure describes THIS "
-    "machine's checkout, not the repository."
+    "This count describes the recorded checkout and environment. The source "
+    "digest excludes ignored files and external dependencies. To check "
+    "reproducibility, run the same command in a fresh clone of the measured "
+    "revision with matching dependencies."
 )
 
 #: The digest of a tree whose state could not be determined.

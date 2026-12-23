@@ -10,6 +10,7 @@ The formal per-version log is [`CHANGELOG.md`](../CHANGELOG.md); this file is th
 
 Every release, newest first — the one-line index the README used to carry. Full detail for each is in the per-release sections below and in [`CHANGELOG.md`](../CHANGELOG.md).
 
+- `v4.4.0` — verified upgrades and service checks
 - `v4.3.0` — current approvals and platform verification
 - `v4.2.0` — platform review and operational evidence
 - `v4.1.7` — deletion-guard-heredoc-programs
@@ -187,6 +188,14 @@ Every release, newest first — the one-line index the README used to carry. Ful
 █▓▒░  ◆  NEW IN v4.1.7  ◆  ░▒▓█
 ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
 ```
+
+### v4.4.0 — Verified upgrades and service checks
+
+Use the [installation check](INSTALLATION_VERIFICATION.md) to compare the active installation with the release, update an older enabled local marketplace, and confirm tool activity in a particular session. The portable Claude and Codex packages use the same hook contract. Neither changes hook trust.
+
+The [warehouse check](PLATFORM_VERIFICATION.md) verifies a fixed join and aggregates with a fresh request identifier. The [cloud check](CLOUD_VERIFICATION.md) can read back one synthetic event from the intended destination. A lookup by ID sends no new events. Both tools stay offline by default.
+
+Reviewers must use the required skill on the correct platform. A changed intake, failed check or corrected test requires current evidence before renewed acceptance. Follow the [development flow](CT6-Process-Map.html) for all six routes.
 
 ### v4.3.0 — Current approvals and platform verification
 

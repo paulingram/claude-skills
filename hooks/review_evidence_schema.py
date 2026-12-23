@@ -234,7 +234,7 @@ def validate_engineering_review(review: Any, *, workspace: Path | str | None = N
     if type(review.get("version")) is not int or review["version"] != ENGINEERING_REVIEW_CONTRACT:
         gaps.append("engineering_review.version must be 1")
     reviewer, producers = review.get("reviewer"), review.get("producers")
-    if not _nonempty(reviewer):
+    if not platform_evidence.resolved(reviewer):
         gaps.append("engineering_review.reviewer must identify the independent checker")
     if not _evidence_list(producers):
         gaps.append("engineering_review.producers must identify every producer, including the lead")
