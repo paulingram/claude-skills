@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CT6 · Development process and skills</title>
+<title>CT6 4.3 · Development flow</title>
 <style>
 *{box-sizing:border-box}
 :root{--ink:#142e40;--muted:#425e6c;--line:#c9d7db;--paper:#fff;--green:#08675b;--mint:#e1f4ee;--rust:#913d25;--peach:#fff0e6}
@@ -60,9 +60,56 @@ main{max-width:none}section,section.active{display:flex;flex-direction:column;ma
 section:last-child{break-after:auto}footer{margin-top:auto}.steps li{min-height:93px}
 .route{min-height:62px}.row{margin:16px 0}h1{font-size:34px}.grid .box{padding:10px 12px}.strip{padding:10px 0}#library .grid{gap:9px;margin:6px 0 12px}#library .strip{padding:7px 0}#library .box h2{margin:0 0 3px}#library .box p{margin:0 0 5px}#library .tags a{padding:2px 6px}#library .trace,#library .loop{padding:9px 13px}
 }
+
+.chooser{margin-top:15px;display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:12px;font-size:14px;color:var(--ink);font-weight:600}
+.chooser select{font:inherit;color:var(--ink);border:1px solid #adc4cc;border-radius:6px;min-width:0;background:#fff;padding:9px}
+#detail:not(:empty){margin-top:12px;padding:12px 17px;border-radius:6px;background:#fff;border-left:4px solid var(--green);display:block;font-size:15px}
+#detail p{margin-top:5px}.matches{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}.matches a{background:var(--mint);font-size:13px;padding:6px 10px;border-radius:4px}
+@media screen and (max-width:750px){.chooser{grid-template-columns:1fr;gap:6px}}
+
+.route .number,.step-id{display:inline-block;font:600 12px/1.5 ui-monospace,monospace;letter-spacing:.05em;background:var(--mint);color:var(--green);padding:3px 7px;border-radius:4px;margin-right:9px}
+.route:hover{background:#f5faf9}
+.route strong{display:flex;align-items:center}
+.ribbon{display:flex;align-items:center;gap:12px;background:var(--ink);color:#fff;padding:14px 18px;margin:14px 0;font-weight:650;border-radius:7px}
+.ribbon a{color:#aff9e6}
+.ribbon span{color:#9de5d4;font-size:20px;line-height:1}
+.ribbon .lead{margin-left:auto;font-size:14px}
+.jump{color:var(--green);text-decoration:underline;text-underline-offset:3px;font-weight:600}
+.review-grid{display:grid;grid-template-columns:minmax(0,1fr) 38px minmax(0,1fr) 38px minmax(0,1fr);gap:0;margin:14px 0}
+.review-grid .box{padding:14px 17px}
+.review-grid h2{font-size:17px}
+.review-grid small{display:block;margin-bottom:8px}
+.review-grid .arrow{min-height:36px}
+.review-grid .back{color:var(--rust)}
+.review-grid .change{background:var(--peach);border-color:#e2b496}
+.review-grid .change small{color:var(--rust)}
+.providers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:14px;margin:12px 0 18px}
+.review-grid .conclusion{border:2px solid var(--green)}
+.review-grid .handoff{min-height:38px;grid-column:1/-1;display:grid;grid-template-columns:1fr 38px 1fr 38px 1fr;align-items:center;text-align:center;font-weight:600;font-size:13px;color:var(--green)}
+.handoff span:first-child{color:var(--rust)}
+.review-grid .handoff .vertical{display:inline-block;font-size:22px;vertical-align:middle;line-height:1;padding:4px}
+#service .strip{grid-template-columns:24% 1fr}
+@media screen and (max-width:880px){
+ .ribbon{flex-direction:column;gap:8px;align-items:start}.ribbon .lead{margin:0}.ribbon span{transform:rotate(90deg)}
+ .review-grid{display:flex;flex-direction:column;gap:6px}.review-grid .box{order:var(--order)}
+ .review-grid .box+.arrow,.review-grid .handoff{display:none}
+ .review-grid .box:not(:last-child):before{content:"↓";float:right}
+ #service .strip{grid-template-columns:1fr}.route strong{align-items:flex-start}
+}
+@media print{
+ .ribbon{margin:15px 0}.review-grid .box{min-height:124px}
+ .review-grid .handoff{min-height:58px}.review-grid .box p{font-size:15px}
+ #service .strip{padding:10px 0}#service .box{min-height:107px}
+}
 </style>
-<header><div><span class="mark">CT6 &nbsp; / &nbsp; Process map</span><button id="print">Print all pages</button></div>
-<nav aria-label="Choose a process"></nav></header>
+<header><div><span class="mark">CT6 &nbsp; / &nbsp; Development flow &nbsp; · &nbsp; 4.3</span><button id="print">Print all pages</button></div>
+<nav aria-label="Choose a process"></nav><div class="chooser">
+<label for="example">Follow an input</label>
+<select id="example"></select>
+<label for="find-skill">Locate a skill</label>
+<select id="find-skill"></select>
+</div>
+<div id="detail" role="status"></div></header>
 <main aria-live="polite"></main>
 <noscript>Enable JavaScript to explore the six pipelines, or use the accompanying PDF.</noscript>
 <script id="map" type="application/json">
@@ -412,8 +459,8 @@ function page(id,name,kicker,title,intro,body){
   const n=String(pages.length+1).padStart(2,"0");
   const section=document.createElement("section");
   section.id=id;
-  section.innerHTML='<div class="mast"><span>Claude Team Six &nbsp; / &nbsp; '+kicker+'</span><span>CT6 &nbsp; 4.2</span></div><h1>'+title+'</h1><p class="intro">'+intro+'</p>'+body+
-    '<footer><span>CT6 &nbsp; / &nbsp; Factory process &nbsp; · &nbsp; '+name+'</span><span>'+n+' &nbsp; / &nbsp; 09</span></footer>';
+  section.innerHTML='<div class="mast"><span>Claude Team Six &nbsp; / &nbsp; '+kicker+'</span><span>CT6 &nbsp; 4.3</span></div><h1>'+title+'</h1><p class="intro">'+intro+'</p>'+body+
+    '<footer><span>CT6 &nbsp; / &nbsp; Factory process &nbsp; · &nbsp; '+name+'</span><span>'+n+' &nbsp; / &nbsp; 11</span></footer>';
   document.querySelector("main").append(section);
   const btn=document.createElement("button");
   btn.textContent=name;
@@ -423,15 +470,16 @@ function page(id,name,kicker,title,intro,body){
 }
 const inputs=["New capability or design","Broken behavior","Warehouse or pipeline","Bounded change","User journey","Test directory or app"];
 const direction=["Map → plan → build → integrate → master review","Reproduce → diagnose → repair → replay","Explore → validate → build → refresh catalog","Scope → cross-review → QA → integrate or escalate","Draft → explore → execute → route defects","Inventory → fill gaps → classify → register"];
-page("overview","Overview","01   /   Routing","How work moves through the factory",
-"Choose the request that matches the work. The first three routes support automatic triage. The last three have dedicated entry commands.",
-flow(box("Input","<p>Prose, specs, designs, bug reports, data goals or a test target</p>"),
-     box("Route the request","<p>Honor explicit commands. Otherwise classify intent and ask about unresolved scope.</p>","navy"),
-     box("Bind the requirements","<p>Identify platform, current skills, objectives and evidence needed for acceptance.</p>","green"))+
-routes.map(([name,cmd],i)=>'<a class="route" href="#'+cmd+'"><strong>'+inputs[i]+'</strong><span class="arrow">→</span><span class="code">'+cmd+'</span><span class="arrow">→</span><p>'+direction[i]+'</p></a>').join("")+
-note("loop","Mixed request ↺","Split defect and feature work once. Run independent scopes in parallel. If files overlap, repair the defect first, then build the feature and integrate both results.")+
-flow(box("Lead and workers","<p>Return a result with owned scope and evidence.</p>"),box("Independent review","<p>Check correctness, platform fit and measured tradeoffs. Send defects back to their owners.</p>","navy"),box("Release or report","<p>Verify the reviewed tree for code changes. A test report can finish without shipping code.</p>","green"))+
-note("trace","Throughout the run","Capture decisions, questions, answers, handoffs, reviews and tests locally. Explicitly configured destinations can receive redacted events."));
+const jump=(id,label)=>'<a class="jump" href="#'+id+'">'+label+'</a>';
+page("overview","Overview","Start here   /   Routing","From a request to a reviewed result",
+"Select an input to follow its phases and skills. Automatic triage covers the first three routes. Use commands for the rest.",
+'<div class="ribbon">Identify the goal <span>→</span> Resolve scope and constraints <span>→</span> Choose a route <a class="lead" href="#controls">Platform checks →</a></div>'+
+routes.map(([name,cmd],i)=>'<a class="route" href="#'+cmd+'"><strong><span class="number">0'+(i+1)+'</span>'+inputs[i]+'</strong><span class="arrow">→</span><span class="code">'+cmd+'</span><span class="arrow">→</span><p>'+direction[i]+'</p></a>').join("")+
+note("loop","When a bug and a feature overlap","Split the request once. Fix shared files first, then build the feature. Independent scopes can run in parallel.")+
+flow(box("Bind the work","<p>Record the target runtime, required skills, objectives and measurable acceptance criteria.</p>"),
+     box("Build and review","<p>Each producer returns evidence. A different reviewer checks the work, including changes made by the lead.</p>","navy"),
+     box("Deliver the result","<p>Recheck the integrated result. Verify the exact tree for code delivery or return the requested report.</p>","green"))+
+note("trace","Follow the evidence",jump("decisions","Review and correction loop")+" &nbsp; · &nbsp; "+jump("service","Decision history and cloud checks")+" &nbsp; · &nbsp; "+jump("library","Shared skills and commands")));
 for(const [i,[name,cmd,skill,input,output,stages,loop]] of routes.entries()){
  const claude=cmd==="architect-team"?"/architect-team":"/architect-team:"+cmd;
  page(cmd,name,"Pipeline 0"+(i+1)+"   /   "+name,name,input+".",
@@ -443,19 +491,60 @@ for(const [i,[name,cmd,skill,input,output,stages,loop]] of routes.entries()){
 page("controls","Controls","Technical review   /   All routes","What earns acceptance",
 "Every producer, including the lead, needs a different checker. The lead remains responsible for reconciling returns and the full integrated change.",
 flow(box("01 · Bind the task","<p>Record objectives, task owners, target versions and applicable supplied skills. Capture the baseline.</p>"),
-box("02 · Verify the platform","<p>Read the specific guidance and references. Check current authoritative sources against the deployed runtime. Retain per-actor receipts.</p>","green"),
+box("02 · Verify the platform","<p>Read the specific guidance and references. Check current authoritative sources against the deployed runtime. Explain why the design fits each platform.</p>","green"),
 box("03 · Implement","<p>Agree on contracts and tests. Each worker returns artifacts, checks and limitations to its parent.</p>"))+
 strip("Bauplan","<p>Start with supplied Bauplan guidance. Verify the applicable model, execution and materialization rules before choosing a data path.</p>")+
 strip("Snowflake","<p>Check supported operations and execution location. Inspect query behavior, privileges, data movement and compute cost.</p>")+
 strip("Linux","<p>Broader implementation choices remain available. Verify the actual OS, dependencies, privileges, resource limits and rollback.</p>")+
 flow(box("04 · Review each result","<p>Inspect scope, edge cases, safety, readability, tests and platform fit. Reconcile all reviewer verdicts.</p>","navy"),
-box("05 · Evaluate tradeoffs","<p>A required speedup needs matched workload, baseline, candidate, correct direction and equivalent results. A quality regression blocks approval.</p>","navy"),
+box("05 · Evaluate tradeoffs","<p>Match workload and results. A latency limit and a throughput increase use opposite directions. Quality regressions block either one.</p>","navy"),
 box("06 · Review the whole","<p>Recheck all changed paths and evidence independently, including lead work. Record parent decisions and final acceptance.</p>","navy"))+
 note("loop","Any finding ↺","Return specific findings to the producer → correct or withdraw the change → repeat affected tests and reviews → record a new verdict. Preserve earlier failures.")+
 flow(box("Decision history","<p>Link the reason for asking to the response and its impact. Link each assignment, result, review and disposition.</p>"),
 box("Local archive","<p>Rotate and compress JSONL outside Git. Preserve worktree evidence and retry state. Audit completeness before final delivery.</p>","green"),
 box("Optional export","<p>Explicit AWS, Azure or GCP destinations only. Track confirmed, uncertain and failed deliveries separately.</p>"))+
 note("trace","Code delivery →","Check the staged tree, paths, modes and deletions against reviewed content. Verify the created commit. Pin publication to the verified object. Honor the configured release limits."));
+function stage(number,heading,body,style,order){
+ return '<div class="box '+style+'" style="--order:'+order+'"><small>'+number+'</small><h2>'+heading+'</h2><p>'+body+'</p></div>';
+}
+const next='<span class="arrow" aria-hidden="true">→</span>';
+const back='<span class="arrow back" aria-hidden="true">←</span>';
+const joins=(a,b,c)=>'<div class="handoff"><span>'+a+'</span><i></i><span>'+b+'</span><i></i><span>'+c+'</span></div>';
+page("decisions","Review loop","Evidence   /   Decision points","What happens when a check fails",
+"Follow the numbers for an accepted change. A failed check goes back to the owner. A change in scope reopens intake.",
+'<div class="review-grid">'+
+stage("01 · Intake","Bind current objectives","Record the platform, version, required guidance, acceptance test and ownership.","green",1)+next+
+stage("02 · Lead or worker","Produce the result","Use the supplied skill first. Return the change, evidence and limitations to the parent.","",2)+next+
+stage("03 · Different reviewer","Check each return","Check correctness, maintainability, safety, platform fit and measured performance.","navy",3)+
+joins('<b class="vertical">↑</b> Scope or guidance changed','<b class="vertical">↑</b> Return to owner','Record the verdict <b class="vertical">↓</b>')+
+stage("Rebind","Refresh affected work","Keep the reason, read the revised guidance and repeat the affected work from step 01.","change",6)+back+
+stage("Correct","Address the finding","Link parent feedback to the return. Repeat the failed check, then repeat steps 02 and 03.","change",5)+back+
+stage("04 · Parent","Accept or return","Link the exact result, review and rationale. Send a rejected result back to the producer.","",4)+
+joins('','', 'Accepted work only <b class="vertical">↓</b>')+
+stage("07 · Lead","Decide and record","Link fresh independent review and tests. Verify the reviewed tree before delivery.","green conclusion",9)+
+'<span class="arrow" aria-hidden="true">←</span>'+
+stage("06 · Independent reviewer","Review the whole","Check the integrated change, including lead work, against the current objectives and evidence.","navy",8)+
+'<span class="arrow" aria-hidden="true">←</span>'+
+stage("05 · Integration","Run the full checks","Reconcile returns. Verify each fix and run the integrated tests on the current work.","",7)+
+'</div>'+
+note("loop","Later failure or change","Reopen the affected step and refresh the final review and tests. An unrelated passing test cannot clear an unresolved failure. Document a withdrawn check with its reason and evidence.")+
+note("trace","Example","The target is p95 latency under 50 ms. A result of 50 ms fails. A faster result with missing rows fails correctness. Only a result that passes both can continue to review."));
+page("service","Trace and services","Evidence   /   Local and cloud","Where the decision history goes",
+"Each level records observable decisions, short reasons and evidence. The local history stays available when a cloud connection is absent.",
+flow(box("Human input","<p>Assessment → question and reason → answer or closure → effect on objectives and choices.</p>"),
+     box("Agent decisions","<p>Assignment → return → independent review → parent feedback, correction or acceptance.</p>"),
+     box("Verification","<p>Test outcome → review of integrated work → final decision with links to the evidence.</p>"))+
+'<div class="ribbon">Local JSONL journal <span>→</span> Time or size threshold <span>→</span> Compressed archive <a class="lead" href="#decisions">Acceptance audit →</a></div>'+
+strip("Local review","<p>Run, task and event IDs connect current and archived entries. The journal and delivery records stay under ignored runtime state. "+link("skills/common-pipeline-conventions/references/decision-trace.md","Open the trace guide →")+"</p>")+
+strip("Optional cloud copy","<p>Explicitly enabled destinations receive redacted events through the exporter. Preserve confirmed, failed and uncertain outcomes separately. Keep credentials in the provider connection.</p>")+
+'<div class="providers">'+box("AWS","<p>CloudWatch Logs<br>Configured group and stream</p>","green")+
+     box("Azure","<p>Monitor Logs Ingestion<br>Approved rule and stream</p>","green")+
+     box("Google Cloud","<p>Cloud Logging<br>Selected project and log</p>","green")+'</div>'+
+'<h2>What each check proves</h2>'+
+strip("Package check","<p>"+link("scripts/evals/verify_hosts.py","Both hosts →")+" run disposable projects with simulated skills and measurements. Local checks can run without service access.</p>")+
+strip("Warehouse check","<p>"+link("docs/PLATFORM_VERIFICATION.md","Named profile →")+" plus explicit live mode runs one constant query. Require the expected result from the chosen service. Workload benchmarks are separate.</p>")+
+strip("Cloud check","<p>"+link("docs/CLOUD_VERIFICATION.md","Test destination →")+" plus explicit live mode sends one synthetic event. Confirm its exact ID in the destination before claiming downstream visibility.</p>")+
+note("loop","Evidence boundary","A file receipt proves access. An independent review must still judge relevance, current guidance and the quality of the solution."));
 page("library","Shared skills","Reference   /   Optional tools","How the supporting skills connect",
 "The six pipelines share 60 source skills. Each pipeline page shows the skills relevant to its phases. These supporting skills also serve standalone and cross-pipeline work.",
 '<div class="grid">'+support.map(([title,body,names])=>box(title,"<p>"+body+"</p>"+tags(names))).join("")+'</div>'+
@@ -475,5 +564,156 @@ function select(){
 document.getElementById("print").onclick=()=>window.print();
 window.addEventListener("hashchange",select);
 select();
+const examples=[
+  [
+    "Choose a starting point…",
+    "",
+    "",
+    ""
+  ],
+  [
+    "An idea in plain language",
+    "architect-team",
+    "Classify intent → map what exists → refine requirements → agree on a plan.",
+    "For a refinement-only request, use refine-prompt. That command writes the refined brief and stops."
+  ],
+  [
+    "Requirements folder or OpenSpec change",
+    "architect-team",
+    "Read the supplied artifacts → identify missing coverage → validate the plan → divide ownership.",
+    "For proposal review before implementation, use --proposal-first. Resume after the review."
+  ],
+  [
+    "A mockup or incomplete UI specification",
+    "architect-team",
+    "Import or inspect the design → discover interactions → map states → derive service contracts.",
+    "The visual-to-api command can also produce design artifacts independently. Check design fidelity again during integration."
+  ],
+  [
+    "A backend service or API",
+    "architect-team",
+    "Inspect consumers and endpoints → agree on contracts → implement → exercise the development API.",
+    "Use backend discovery when visual discovery did not apply. Check error behavior, authorization and response shape."
+  ],
+  [
+    "An existing behavior is broken",
+    "bug-fix",
+    "Capture the expected behavior → reproduce → diagnose → repair → replay.",
+    "The reproduction and adjacent cases become regression checks. A symptom alone does not establish a cause."
+  ],
+  [
+    "A defect and a new capability",
+    "overview",
+    "Split once → fix the bug and build the feature → integrate both.",
+    "Independent files can proceed in parallel. For overlapping files, fix the defect first."
+  ],
+  [
+    "Pipeline, catalog or warehouse",
+    "data-eng",
+    "Check the existing catalog → bind the target platform → measure the workload → validate and build.",
+    "In a Bauplan or Snowflake project, read the supplied platform skills before selecting an execution pattern."
+  ],
+  [
+    "A twofold speed target",
+    "controls",
+    "Bind the threshold → measure a representative baseline → verify the candidate → compare like for like.",
+    "Example with lower-is-better elapsed time. Moving from 100 s to 48 s meets 2× only if output equivalence, quality and platform checks also pass."
+  ],
+  [
+    "A bounded implementation change",
+    "mini",
+    "Scope the change → design → cross-review → test → branch on the verdict.",
+    "M6 selects M7 for green, M8 for red with evidence, or a stop for environment failure."
+  ],
+  [
+    "A persona or user journey",
+    "ux-test",
+    "Explore variations → distill journeys → run browser checks → resolve disagreements.",
+    "Send reproducible product failures to the defect pipeline. Fix incorrect tests in the test workflow."
+  ],
+  [
+    "An existing Playwright suite",
+    "playwright-suite",
+    "Inventory → inspect coverage → fill gaps → group by persona → classify safety.",
+    "The manifest records coverage and environment eligibility. A production execution requires its own authority."
+  ],
+  [
+    "A change while work is underway",
+    "controls",
+    "Capture the clarification → evaluate impact → revise intake → reopen affected work.",
+    "Use inject to deliver an in-flight amendment. A changed skill or objective needs a new binding and fresh evidence."
+  ],
+  [
+    "Unclear intent",
+    "overview",
+    "Ask what should change → record the reason and answer → reclassify.",
+    "Use the answer to decide whether this is a defect, new capability or both. An unresolved question remains visible."
+  ],
+  [
+    "A Bauplan optimization",
+    "data-eng",
+    "Read the DAG guidance and references → locate expensive work → compare outputs and cost.",
+    "Verify model boundaries and materialization on the deployed runtime. A speed improvement cannot excuse missing rows."
+  ],
+  [
+    "A Snowflake change",
+    "data-eng",
+    "Check the warehouse skill and version → inspect execution location and compute → verify results.",
+    "Use the applicable query guidance. A connection guide alone cannot establish that a query design is appropriate."
+  ],
+  [
+    "A Linux service",
+    "architect-team",
+    "Check the actual OS and dependencies → compare viable designs → test behavior and rollback.",
+    "General-purpose execution permits more choices. Respect the service’s permissions, budget and operational model."
+  ],
+  [
+    "A failed worker or lead review",
+    "decisions",
+    "Link findings → return the change → check the correction → renew integrated evidence.",
+    "Resolve the original failure before acceptance. Retain the feedback and the outcome."
+  ],
+  [
+    "A cloud logging request",
+    "service",
+    "Keep the local archive → verify the configured test log → enable the authorized exporter.",
+    "An ingestion acknowledgement and downstream visibility are separate checks."
+  ]
+];
+const output=document.getElementById("detail"), example=document.getElementById("example"), picker=document.getElementById("find-skill");
+examples.forEach(([label],i)=>example.add(new Option(label,i)));
+const refs=new Map();
+function use(name,page,title){
+  if(!refs.has(name))refs.set(name,new Map());
+  const map=refs.get(name);
+  if(!map.has(page))map.set(page,new Set());
+  map.get(page).add(title);
+}
+for(const [title,cmd,skill,, ,stages] of routes){
+ use(skill,cmd,"Orchestration");
+ for(const [phase,act,,names] of stages)for(const name of names.split(" "))use(name,cmd,phase+" · "+act);
+}
+for(const [title,,names] of support)for(const name of names.split(" "))use(name,"library",title);
+picker.add(new Option("Choose one of "+refs.size+" source skills…",""));
+[...refs.keys()].sort().forEach(name=>picker.add(new Option(name,name)));
+example.onchange=()=>{
+  picker.value="";
+  const [,route,chain,notice]=examples[example.selectedIndex];
+  output.innerHTML=route?'<strong>'+chain+'</strong><p>'+notice+'</p>':"";
+  location.hash=route||"overview";
+};
+picker.onchange=()=>{
+ example.selectedIndex=0;
+ const name=picker.value;
+ if(!name){output.innerHTML="";return}
+ let detail='<strong>'+link("skills/"+name+"/SKILL.md",name+' →')+'</strong><div class="matches">';
+ for(const [pid,items] of refs.get(name)){
+  const pg=pages.find(p=>p.id===pid);
+  detail+='<a href="#'+pid+'"><b>'+pg.btn.textContent+'</b> &nbsp; '+[...items].join(" · ")+'</a>';
+ }
+ output.innerHTML=detail+"</div>";
+ location.hash=[...refs.get(name).keys()][0];
+};
+
 </script>
 </html>

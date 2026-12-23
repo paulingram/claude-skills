@@ -75,16 +75,27 @@ Assign `task_ids` for worker checks. The master reviews every criterion.
 
 Use `platform` and, for a pinned version, `runtime_version`. Put **all**
 applicable skill paths in `skill_sources`, including non-obvious aliases and
-project requirements. Set `min_speedup` to the required factor for a ratio
-target or `requires_measurement: true` for another measured goal. Omit
-performance fields for ordinary work. Use actual project values in place
-of the illustrations here.
+project requirements. Attach the reads to that platform and runtime in the
+review. A Linux client read cannot satisfy a Bauplan model requirement.
+
+Use one objective per measured target. Bind a ratio with `min_speedup` or
+set `requires_measurement: true` when only a measurement is requested. Halving
+runtime means a factor of 2. Raising throughput by 50% means a factor of 1.5.
+For an absolute budget add a `performance_target` object such as
+`{"metric":"p95_latency","unit":"ms","direction":"lower","limit":50}`.
+The candidate must be at or below this limit for `lower` and at or above it
+for `higher`. An explicit time budget such as “p95 latency under 50ms” excludes
+equality. Use the same unit and limit as the stated budget. The measured
+metric, unit and direction must match the structured target exactly.
+Bind targets explicitly even when the gate recognizes common ratios or
+percentage changes in prose. Omit performance fields for ordinary work.
 
 The local catalog covers `.agents/skills`, `.claude/skills`, `.codex/skills`,
 `skills` and relative `SKILL.md` paths explicitly named in the project's
 `AGENTS.md` or `CLAUDE.md`. Before engagement, expose external skill directories
 through `CT6_PLATFORM_SKILL_ROOTS` as an OS path list of absolute directories.
-Each directory holds a `SKILL.md` or immediate child skill directories.
+Point to dedicated skill directories. Discovery follows nested provider
+catalogs within each supplied directory and skips linked directories.
 Use `status` to inspect the snapshot. Resolve missing sources before design.
 An unavailable host-only source cannot be certified with a made-up receipt.
 
@@ -101,15 +112,20 @@ and loads applicable skills. Each producer and independent reviewer invokes
 the skill through its host and runs `read` with **its own** ID before doing
 the work. Use the exact catalog `source`. The tool prints the file and a
 receipt path. To load and bind relevant guidance in the same receipt, append
-`--reference references/remote.md` to `read` once per supporting Markdown or
-text file. List the relative names in the review skill's `references` array.
+`--reference references/remote.md` or `--reference partitioning.md` to `read`
+once per Markdown or text file under `references/` or beside `SKILL.md`.
+List the relative names in the review skill's `references` array.
+Successive reads retain earlier reference digests for the same actor and
+revision. When a reference changes or is retired, rebind before rereading.
+A repeated read cannot replace an earlier digest within the same revision.
 Always follow the host's documented loader for other resources. Reuse a receipt
 only for that actor, revision and identical bytes. The receipts work even
 when decision tracing is disabled.
 
 When instructions, sources or objectives change, rerun `bind --reason "…"`
-with the actual decision. It retains the earlier binding and issues a fresh
-revision. Update briefs, reread guidance and repeat affected checks and reviews
+with the actual decision. The reason requests a fresh revision even if only a
+reference changed. The previous binding is retained. Update briefs, reread
+guidance, refresh the source checks and repeat affected checks and reviews
 before claiming acceptance. A receipt establishes file access. The reviewer
 must still inspect whether the implementation follows the skill.
 
@@ -129,7 +145,9 @@ Record inaccessible documentation as a limitation; do not label it checked.
 Make platform fit concrete by evaluating compute placement, storage ownership,
 dependency packaging, transactions/publication, orchestration, observability,
 resource constraints, and deployment. Use supported primitives appropriate to
-the workload. A solution being executable is only one part of acceptance.
+the workload. Explain how the selected design meets the constraints in
+`platform.evidence`. When the review spans multiple execution surfaces, give
+each context its own `fit_reason` explaining why that work belongs there.
 
 | Surface | Design questions for the reviewer |
 | --- | --- |
@@ -163,6 +181,9 @@ A faster result that drops validation, weakens transactions, suppresses errors,
 changes required semantics, or leaves unmaintainable code fails acceptance.
 Measure claimed improvements against a comparable baseline and representative
 workload; include relevant end-to-end time, memory, resource use, and cost.
+For each benchmark describe the actual parity check in `correctness_check`
+and inspect its result. A bare verdict or placeholder cannot establish
+equivalence, platform fit or maintainability.
 State measurement conditions and limits. An unmeasured improvement is a
 hypothesis and cannot satisfy an objective requiring a demonstrated speedup.
 Do not add ceremonial tests for low-impact prose changes; choose checks that

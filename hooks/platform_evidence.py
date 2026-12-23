@@ -27,16 +27,26 @@ except ImportError:
 STATE = ".architect-team"
 _CATALOGS = (".agents/skills", ".claude/skills", ".codex/skills", "skills")
 _RATIO = re.compile(r"\b(\d+(?:\.\d+)?)\s*[x×](?!\w)", re.I)
-_SPEED_TERM = re.compile(r"\b(?:speed(?:up)?|performance|latency|run ?time|throughput|faster|elapsed)\b", re.I)
+_CHANGE = re.compile(
+    r"\b(reduce|cut|lower|boost|increase|improve|optimi[sz]e)\s+(?:\w+\s+){0,3}"
+    r"(latency|run ?time|elapsed time|duration|throughput|speed)\s+by\s+(?:at least\s+)?(\d+(?:\.\d+)?)\s*%", re.I,
+)
+_FASTER = re.compile(r"\b(\d+(?:\.\d+)?)\s*%\s+faster\b", re.I)
+_SPEED_TERM = re.compile(r"\b(?:speed(?:up)?|performance|latency|run ?time|throughput|faster|elapsed|duration)\b", re.I)
+_TWO_FOLD = re.compile(r"\b(halve|double)\s+(?:\w+\s+){0,3}?(run ?time|latency|duration|throughput|speed)\b", re.I)
+_TIME_BUDGET = re.compile(
+    r"\b(?:(p\d+)\s+)?(latency|duration|run ?time|elapsed time)\s*(?:must be\s+)?"
+    r"(under|below|at most|within|to|<=|<|≤)\s*(\d+(?:\.\d+)?)\s*(ms|s|seconds?|milliseconds?)\b", re.I,
+)
 _IMPROVE = re.compile(
     r"\b(?:faster|speedup|speed up|speed improvement)\b|"
     r"\b(?:improve|optimi[sz]e|increase|reduce|cut|halve|double|lower|boost)\b.{0,48}"
-    r"\b(?:speed|performance|latency|throughput|elapsed(?: time)?|run ?time(?! version))\b", re.I,
+    r"\b(?:speed|performance|latency|throughput|duration|elapsed(?: time)?|run ?time(?! version))\b", re.I,
 )
 _MEASURE = re.compile(
     r"\b(?:demonstrate|measure|verify|prove|deliver|achieve|show|target|benchmark)\b"
-    r".{0,70}\b(?:speed|performance|latency|run time|throughput|faster)|"
-    r"\b(?:speedup|speed improvement|throughput|latency|runtime)\b.{0,32}\d+(?:\.\d+)?\s*(?:[x×%]|ms\b|s\b)",
+    r".{0,70}\b(?:speed|performance|latency|duration|run time|throughput|faster)\b|"
+    r"\b(?:speedup|speed improvement|throughput|latency|duration|runtime)\b.{0,32}\d+(?:\.\d+)?\s*(?:[x×%]|ms\b|s\b)",
     re.I,
 )
 
@@ -49,8 +59,26 @@ def _text(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def resolved(value: Any) -> bool:
+    """A placeholder or bare verdict cannot stand in for review evidence."""
+    return _text(value) and value.strip().casefold().rstrip(".") not in {
+        "", "unknown", "unverified", "latest", "n/a", "none", "unspecified", "tbd",
+        "not verified", "not checked", "not applicable", "unavailable", "todo",
+        "pass", "passed", "ok", "yes", "no", "pending", "placeholder", "skipped",
+    }
+
+
 def _positive(value: Any) -> bool:
     return type(value) in (float, int) and 0 < value <= sys.float_info.max and math.isfinite(value)
+
+
+def _direction(metric: str) -> str | None:
+    label = re.sub(r"[_/-]+", " ", metric.casefold())
+    if re.search(r"\b(?:elapsed|latency|run ?time|duration|wall (?:clock )?time)\b", label):
+        return "lower"
+    if re.search(r"\b(?:throughput|speed|(?:rows|events|requests|queries) (?:per )?(?:s|sec|second))\b", label):
+        return "higher"
+    return None  # Other metrics depend on the domain and declared target.
 
 
 def _local(root: Path, name: str) -> Path:
@@ -81,15 +109,29 @@ def _read_skill(path: Path) -> bytes:
 
 
 def _reference(directory: Path, name: str) -> bytes:
-    if not _text(name) or not name.startswith("references/") or not name.endswith((".md", ".txt")):
-        raise ValueError("skill reference must name a document under references/")
+    if not _text(name):
+        raise ValueError("skill reference must name a document")
+    path = Path(name)
+    if (path.suffix.casefold() not in (".md", ".txt") or path.name.casefold() == "skill.md"
+            or "\\" in name or any(part.startswith(".") for part in name.split("/"))
+            or (path.name != name and not name.startswith("references/"))):
+        raise ValueError("skill reference must be a sibling document or a document under references/")
     return _read_skill(_local(directory, name))
 
 
 def _during_run(marker: dict, stamp: str) -> bool:
     start = datetime.fromisoformat(marker["started_at"].replace("Z", "+00:00"))
+    rebound = marker.get("engineering_inventory", {}).get("rebound_at")
+    if rebound is not None:
+        start = max(start, datetime.fromisoformat(rebound.replace("Z", "+00:00")))
     checked = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
     return start <= checked <= datetime.now(timezone.utc)
+
+
+def _discovery_error(exc: OSError) -> None:
+    # os.walk normally suppresses unreadable folders. That would let a failed
+    # inventory masquerade as a project with no applicable guidance.
+    raise exc
 
 
 def _discover(root: Path) -> list[dict]:
@@ -112,11 +154,23 @@ def _discover(root: Path) -> list[dict]:
         for relative in re.findall(r"(?<![\w/.:~-])(?:[\w.-]+/)+SKILL\.md\b", line):
             if ".." not in Path(relative).parts:
                 paths.add(root / relative)
+    scopes = {}
     for folder in roots:
         if not folder.is_dir() or folder.resolve() != folder:
             continue
-        paths.add(folder / "SKILL.md")
-        paths.update(folder.glob("*/SKILL.md"))
+        for directory, children, files in os.walk(folder, onerror=_discovery_error):
+            here = Path(directory)
+            children[:] = [name for name in children
+                           if name not in {".git", ".venv", "__pycache__", "node_modules", STATE}
+                           and (here / name).resolve() == here / name]
+            if "SKILL.md" in files:
+                path = here / "SKILL.md"
+                paths.add(path)
+                # Match provider names within the supplied catalog, never in
+                # unrelated parent directories such as the user's home path.
+                parts = here.relative_to(folder).parts
+                if len(parts) > 1:
+                    scopes.setdefault(path, list(parts[:-1]))
     records = []
     for path in sorted(paths):
         if not path.exists() or path.resolve() != path:
@@ -132,7 +186,10 @@ def _discover(root: Path) -> list[dict]:
             and not re.search(r"\b(?:optional|never|do not|don't)\b", line, re.I)
             for line in instructions
         )
-        records.append(dict(name=name, source=source, sha256=_sha(raw), required=required))
+        record = dict(name=name, source=source, sha256=_sha(raw), required=required)
+        if path in scopes:
+            record["scope"] = scopes[path]
+        records.append(record)
     return records
 
 
@@ -176,7 +233,33 @@ def _objectives(intake: dict) -> list[dict]:
             raise ValueError("min_speedup must be a finite ratio of at least one")
         if "requires_measurement" in item and type(item["requires_measurement"]) is not bool:
             raise ValueError("requires_measurement must be boolean")
+        _speedup(item)
+        _performance_target(item)
     return items
+
+
+def _performance_target(item: dict) -> dict | None:
+    budget = _TIME_BUDGET.search(item["criterion"])
+    if "performance_target" not in item:
+        if budget:
+            raise ValueError("bind an explicit performance_target for an absolute time budget")
+        return None
+    target = item["performance_target"]
+    if (not isinstance(target, dict) or not resolved(target.get("metric"))
+            or not resolved(target.get("unit")) or not _positive(target.get("limit"))
+            or target.get("direction") not in ("lower", "higher")
+            or _direction(target["metric"]) not in (None, target["direction"])):
+        raise ValueError("performance_target requires metric, unit, positive limit and consistent direction")
+    if budget:
+        percentile, measure, op, limit, unit = (v.casefold() for v in budget.groups(""))
+        labels = re.split(r"[^a-z0-9]+", target["metric"].casefold())
+        units = {"ms", "millisecond", "milliseconds"} if unit.startswith("m") else {"s", "second", "seconds"}
+        if (target["direction"] != "lower" or target["limit"] != float(limit)
+                or target["unit"].casefold() not in units or (percentile and percentile not in labels)
+                or (measure == "latency" and "latency" not in labels)):
+            raise ValueError("performance_target must match the stated time budget, metric and unit")
+        return {**target, "strict": op in {"under", "below", "<"}}
+    return target
 
 
 def _marker(root: Path) -> dict:
@@ -205,16 +288,17 @@ def bind(root: Path, reason: str = "") -> dict:
     for objective in objectives:
         if set(objective.get("skill_sources", [])) - lookup:
             raise ValueError("required skill outside supplied catalogs, configure CT6_PLATFORM_SKILL_ROOTS")
-    if previous == objectives and current.get("skills") == discovered:
+    if previous == objectives and current.get("skills") == discovered and not reason.strip():
         return current
     changed = previous is not None or current.get("skills", []) != discovered
     if changed and not reason.strip():
         raise ValueError("intake or catalog changed, supply --reason and repeat affected reviews")
     updated = {"skills": discovered, "revision": uuid.uuid4().hex if changed else current["revision"]}
     if changed:
+        updated["rebound_at"] = _utc_now_iso()
         path = _local(root, STATE + "/engineering-history/" + current["revision"] + ".json")
         if not continuity._atomic_write_json(path, dict(previous=previous, catalog=current,
-                                                        reason=reason, changed_at=_utc_now_iso())):
+                                                        reason=reason, changed_at=updated["rebound_at"])):
             raise ValueError("could not preserve earlier engineering intake")
     if not continuity.update_marker(root, engineering_inventory=updated, engineering_intake=objectives):
         raise ValueError("could not bind engineering intake")
@@ -246,19 +330,31 @@ def read_skill(root: Path, source: str, agent: str, references: tuple[str, ...] 
         raise ValueError("skill changed since discovery, refresh intake before proceeding")
     text = raw.decode("utf-8")
     name, receipt = _receipt(marker, entry, agent)
-    receipt["references"] = {}
+    target = _local(root, name)
+    prior = _json(target) if target.exists() else {}
+    if prior and any(prior.get(k) != v for k, v in receipt.items()):
+        raise ValueError("skill read receipt identity mismatch")
+    receipt["references"] = prior.get("references", {})
+    if not isinstance(receipt["references"], dict):
+        raise ValueError("invalid skill reference receipt")
     for ref in dict.fromkeys(references):
         data = _reference(path.parent, ref)
-        receipt["references"][ref] = _sha(data)
+        digest = _sha(data)
+        # A review links this receipt by actor and revision. Updating a
+        # digest in place would silently renew a superseded approval.
+        if ref in receipt["references"] and receipt["references"][ref] != digest:
+            raise ValueError("skill reference changed, bind with --reason and repeat affected reviews")
+        receipt["references"][ref] = digest
         text += f"\n\n{ref}\n" + data.decode("utf-8")
-    if not continuity._atomic_write_json(_local(root, name), {**receipt, "read_at": _utc_now_iso()}):
+    if not continuity._atomic_write_json(target, {**receipt, "read_at": _utc_now_iso()}):
         raise ValueError("cannot record skill read receipt")
     return text, name
 
 
 def _matches(entry: dict, platform: str) -> bool:
     name = re.escape(platform.strip().casefold().split()[0])
-    return bool(re.search(rf"(^|[.:\-_]){name}($|[.:\-_])", entry["name"].casefold()))
+    return any(re.search(rf"(^|[.:\-_]){name}($|[.:\-_])", label.casefold())
+               for label in (entry["name"], *entry.get("scope", [])))
 
 
 def _skills(root: Path, marker: dict, review: dict, objectives: list[dict], task_id: str | None) -> list[str]:
@@ -270,11 +366,15 @@ def _skills(root: Path, marker: dict, review: dict, objectives: list[dict], task
     if requested - claimed:
         gaps.append(f"missing intake platform contexts {sorted(requested - claimed)}")
     for item in objectives:
-        if item.get("runtime_version") and not any(
-            ctx["platform"].casefold() == item["platform"].casefold()
-            and ctx["version"] == item["runtime_version"] for ctx in contexts
-        ):
+        if not item.get("platform"):
+            continue
+        matching = [ctx for ctx in contexts if ctx["platform"].casefold() == item["platform"].casefold()
+                    and ("runtime_version" not in item or ctx["version"] == item["runtime_version"])]
+        if item.get("runtime_version") and not matching:
             gaps.append(f"platform version differs from pinned runtime for {item['id']}")
+        used_here = {s["source"] for ctx in matching for s in ctx["skills"]}
+        if set(item.get("skill_sources", [])) - used_here:
+            gaps.append(f"missing required skills in the platform context for {item['id']}")
     required = {source for o in objectives for source in o.get("skill_sources", [])}
     # New guidance must not go unnoticed. Unrelated edits to projects that
     # themselves ship skills do not invalidate an otherwise current review.
@@ -353,25 +453,47 @@ def _acceptance(root: Path, marker: dict, review: dict, task_id: str | None) -> 
     return [declared[key] for key in sorted(claimed)]
 
 
+def _speedup(item: dict) -> tuple[float, str | None]:
+    """Recognize common unambiguous requests in addition to structured intake."""
+    text = item["criterion"]
+    ratios = list(map(float, _RATIO.findall(text))) if _SPEED_TERM.search(text) else []
+    ratios.extend((100 + float(pct)) / 100 for pct in _FASTER.findall(text))
+    changes = _CHANGE.findall(text)
+    changes.extend((v, m, "50" if v.casefold() == "halve" else "100") for v, m in _TWO_FOLD.findall(text))
+    if len(changes) > 1:
+        raise ValueError("split multiple performance targets into separate objectives")
+    # A generic speed request permits an elapsed-time or a throughput test.
+    # A named rate or time objective carries its direction into the benchmark.
+    direction = None
+    if ratios or item.get("min_speedup"):
+        named = re.search(r"\b(throughput|run ?time|latency|duration|elapsed)\b", text, re.I)
+        if named:
+            direction = _direction(named[1])
+    for verb, metric, pct in changes:
+        direction = _direction(metric)
+        lower = direction == "lower"
+        if (verb.casefold() not in ("improve", "optimize", "optimise")
+                and lower != (verb.casefold() in ("reduce", "cut", "lower", "halve"))):
+            raise ValueError("conflicting performance objective")
+        percent = float(pct)
+        if lower and percent >= 100:
+            raise ValueError("invalid reduction target")
+        ratios.append(100 / (100 - percent) if lower else (100 + percent) / 100)
+    return max(float(item.get("min_speedup", 0)), max(ratios, default=0)), direction
+
+
 def _performance(root: Path, marker: dict, review: dict, objectives: list[dict]) -> list[str]:
     performance = review["performance"]
-    requirements: dict[str, float] = {}
-    improvements = set()
-    for item in objectives or review["objectives"]:
-        text = item["criterion"]
-        key = item.get("id", text)
-        ratios = _RATIO.findall(text) if _SPEED_TERM.search(text) else []
-        if _IMPROVE.search(text):
-            improvements.add(key)
-        if item.get("requires_measurement") or item.get("min_speedup") or ratios or key in improvements or _MEASURE.search(text):
-            requirements[key] = max(float(item.get("min_speedup", 0)), max(map(float, ratios), default=0))
+    criteria = {o.get("id", o["criterion"]): o for o in objectives or review["objectives"]}
+    requirements = {key: _speedup(o) for key, o in criteria.items()}
+    missing = {key for key, o in criteria.items()
+               if o.get("requires_measurement") or _performance_target(o) or requirements[key][0]
+               or _IMPROVE.search(o["criterion"]) or _MEASURE.search(o["criterion"])}
     if performance["status"] != "measured":
-        return ["required performance objective needs measured evidence"] if requirements else []
+        return ["required performance objective needs measured evidence"] if missing else []
     links = performance.get("benchmarks")
     if not isinstance(links, list) or not links:
         return ["measured performance requires benchmark artifact bindings"]
-    criteria = {o.get("id", o["criterion"]) for o in objectives or review["objectives"]}
-    missing = set(requirements)
     for link in links:
         if not isinstance(link, dict) or not _text(link.get("path")):
             raise ValueError("benchmark must name path and sha256")
@@ -392,8 +514,8 @@ def _performance(root: Path, marker: dict, review: dict, objectives: list[dict])
             raise ValueError("benchmark must identify the current measured artifact bindings")
         if marker.get("baseline_sha") and result.get("baseline_sha") != marker["baseline_sha"]:
             raise ValueError("benchmark must identify the run baseline_sha")
-        if not all(_text(result.get(k)) for k in ("objective_id", "metric", "unit", "workload",
-                                                   "environment", "command", "correctness_check")):
+        if not all(resolved(result.get(k)) for k in ("objective_id", "metric", "unit", "workload",
+                                                     "environment", "command", "correctness_check")):
             raise ValueError("benchmark requires objective_id, metric, unit, workload, environment, command and correctness_check")
         key = result["objective_id"]
         if key not in criteria:
@@ -403,12 +525,22 @@ def _performance(root: Path, marker: dict, review: dict, objectives: list[dict])
         baseline, candidate = result.get("baseline"), result.get("candidate")
         if not (_positive(baseline) and _positive(candidate)) or result.get("direction") not in ("lower", "higher"):
             raise ValueError("comparable positive finite baseline and candidate with lower/higher direction required")
-        metric = result["metric"].strip().casefold()
-        if ((metric in {"elapsed", "elapsed time", "latency", "runtime", "duration"} and result["direction"] != "lower")
-                or (metric == "throughput" and result["direction"] != "higher")):
+        direction = result["direction"]
+        minimum, requested_direction = requirements[key]
+        if (_direction(result["metric"]) not in (None, direction)
+                or requested_direction not in (None, direction)):
             raise ValueError("benchmark direction contradicts the stated metric")
-        ratio = baseline / candidate if result["direction"] == "lower" else candidate / baseline
-        if not math.isfinite(ratio) or ratio < requirements.get(key, 0) or (key in improvements and ratio <= 1):
+        target = _performance_target(criteria[key])
+        if target:
+            if any(target[field] != result[field] for field in ("metric", "unit", "direction")):
+                raise ValueError(f"benchmark differs from bound performance_target for {key}")
+            if ((target.get("strict") and candidate == target["limit"])
+                    or (direction == "lower" and candidate > target["limit"])
+                    or (direction == "higher" and candidate < target["limit"])):
+                raise ValueError(f"benchmark misses bound performance_target for {key}")
+        ratio = baseline / candidate if direction == "lower" else candidate / baseline
+        misses = ratio < minimum and not math.isclose(ratio, minimum, rel_tol=1e-12)
+        if not math.isfinite(ratio) or misses or (ratio <= 1 and _IMPROVE.search(criteria[key]["criterion"])):
             raise ValueError(f"benchmark misses required speedup for {key}")
         missing.discard(key)
     return [f"missing benchmarks for {sorted(missing)}"] if missing else []

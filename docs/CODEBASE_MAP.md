@@ -72,6 +72,13 @@ note: >-
 
 ## Platform engineering and trace additions
 
+- `hooks/platform_evidence.py` binds nested skill catalogs, versioned references,
+  acceptance objectives and performance thresholds to a run.
+- `hooks/trace_audit.py` reconciles each parent decision, failed check and
+  subsequent correction before the final lead can accept the integrated work.
+- The [platform](PLATFORM_VERIFICATION.md) and [cloud](CLOUD_VERIFICATION.md)
+  checks live in `scripts/evals/`. They run offline by default.
+
 - `hooks/review_evidence_schema.py`: shared versioned engineering evidence,
   reviewer/producer separation, objective/quality/platform/performance checks,
   and current artifact bindings; reused by task, idle, convergence, and master

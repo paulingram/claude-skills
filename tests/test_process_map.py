@@ -43,3 +43,16 @@ def test_process_map_has_self_contained_valid_script():
     assert not re.search(r'<(?:script|img) [^>]*src=|<link ', HTML)
     script = HTML.split("<script>")[1].split("</script>")[0]
     subprocess.run(["node", "--check"], input=script.encode(), check=True, timeout=15)
+
+
+def test_input_picker_and_evidence_links_resolve():
+    routes = {row[1] for row in MAP["routes"]}
+    sections = set(re.findall(r'^page\("([\w-]+)"', HTML, re.MULTILINE)) | routes
+    entries = json.loads(HTML.split("const examples=")[1].split(";\n")[0])[1:]
+    assert len(entries) == len({entry[0] for entry in entries}) == 18
+    assert routes <= {entry[1] for entry in entries} <= sections
+    assert all(label and chain and notice for label, _, chain, notice in entries)
+    assert set(re.findall(r'href="#([\w-]+)"', HTML)) <= sections
+    for relative in re.findall(r'link\("((?:docs|scripts|skills)/[^"]+\.(?:md|py))"', HTML):
+        assert (ROOT / relative).is_file(), relative
+    assert len(sections) == 11

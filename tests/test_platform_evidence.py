@@ -5,6 +5,7 @@ import hashlib
 import json
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -20,6 +21,7 @@ from tests.test_engineering_review_contract import (
 SOURCE = ".agents/skills/bauplan/SKILL.md"
 OBJECTIVE = {"id": "DATA-1", "criterion": "Publish a valid model", "platform": "Bauplan",
              "runtime_version": "SDK 1.0.0", "task_ids": ["T-1"]}
+LATENCY = {"metric": "p95_latency", "unit": "ms", "direction": "lower", "limit": 50}
 
 
 def write(path, value):
@@ -127,6 +129,53 @@ def test_external_catalog_and_integrated_objective_coverage(tmp_path, monkeypatc
     assert any("intake has changed" in g for g in schema.validate_engineering_review(review, workspace=root))
 
 
+def test_nested_catalog_uses_provider_scope_without_following_links(tmp_path, monkeypatch):
+    root = tmp_path / "work"
+    root.mkdir()
+    catalog = tmp_path / "linux" / "marketplace"
+    source = catalog / "bauplan" / "skills" / "models" / "SKILL.md"
+    write(source, "Declare dependencies remotely.")
+    write(tmp_path / "ignored/SKILL.md", "Unrelated plugin")
+    try:
+        (catalog / "linked").symlink_to(tmp_path / "ignored", target_is_directory=True)
+    except OSError:
+        pytest.skip("directory symlinks unavailable")
+    monkeypatch.setenv("CT6_PLATFORM_SKILL_ROOTS", str(catalog))
+    project(root, with_skill=False)
+    inventory = platform.inventory(root)
+    assert [s["source"] for s in inventory["skills"]] == [str(source)]
+    review = engineering(root)
+    assert not schema.validate_engineering_review(review, workspace=root)  # Linux needs no unrelated skill.
+    ctx = review["platform"]["contexts"][0]
+    ctx.update(platform="Bauplan", skill_status="unavailable")
+    assert any("supplied platform skill" in g for g in schema.validate_engineering_review(review, workspace=root))
+    for agent in ("backend-test", "reviewer-1"):
+        _, receipt = platform.read_skill(root, str(source), agent)
+    ctx.update(skill_status="used", skills=[dict(name="models", source=str(source), read_evidence=receipt)])
+    assert not schema.validate_engineering_review(review, workspace=root)
+
+
+def test_skill_pin_cannot_be_satisfied_by_an_unrelated_execution_surface(tmp_path):
+    project(tmp_path)
+    source = "skills/provider-reference/SKILL.md"
+    write(tmp_path / source, "Remote packaging requirements")
+    intake(tmp_path, {**OBJECTIVE, "skill_sources": [source]})
+    linux = engineering(tmp_path)["platform"]["contexts"][0]
+    review = engineering(tmp_path)
+    ctx = engineer(tmp_path, review, platform.bind(tmp_path, "Additional guide")["revision"])
+    review["platform"]["contexts"].append(linux)
+    assert any("fit_reason" in g for g in schema.validate_engineering_review(review, workspace=tmp_path))
+    ctx.update(fit_reason="Declare model dependencies in the remote runtime")
+    linux.update(fit_reason="Run the orchestration CLI in the managed service process")
+    for agent in ("backend-test", "reviewer-1"):
+        _, receipt = platform.read_skill(tmp_path, source, agent)
+    linux.update(skill_status="used", skills=[dict(name="provider-reference", source=source, read_evidence=receipt)])
+    assert any("context for DATA-1" in g for g in schema.validate_engineering_review(review, workspace=tmp_path))
+    ctx["skills"].append(linux["skills"].pop())
+    linux.update(skill_status="not-applicable")
+    assert not schema.validate_engineering_review(review, workspace=tmp_path)
+
+
 def test_native_references_require_current_reads_by_both_actors(tmp_path, monkeypatch):
     monkeypatch.setenv("CT6_TRACE_DISABLED", "1")
     project(tmp_path)
@@ -141,12 +190,41 @@ def test_native_references_require_current_reads_by_both_actors(tmp_path, monkey
         assert any("receipt" in g for g in schema.validate_engineering_review(review, workspace=tmp_path))
         out = command(tmp_path, "read", "--source", SOURCE, "--agent-id", actor, "--reference", ref)
         assert "Declare dependencies on the model" in out
+        other = "partitioning.md"  # Some provider skills use sibling guides.
+        write(guide.parent.parent / other, "Current partitioning rules")
+        platform.read_skill(tmp_path, SOURCE, actor, (other,))
+        platform.read_skill(tmp_path, SOURCE, actor)
+    ctx["skills"][0]["references"].append(other)
     assert schema.validate_engineering_review(review, workspace=tmp_path) == []
     write(guide, "Changed platform requirements")
+    assert any("receipt" in g for g in schema.validate_engineering_review(review, workspace=tmp_path))
+    previous = tmp_path / ctx["skills"][0]["read_evidence"]
+    original = previous.read_bytes()
+    for actor in ("backend-test", "reviewer-1"):
+        with pytest.raises(ValueError, match="bind with --reason"):
+            platform.read_skill(tmp_path, SOURCE, actor, (ref,))
+    assert previous.read_bytes() == original
     del ctx["skills"][0]["references"]
     assert any("receipt" in g for g in schema.validate_engineering_review(review, workspace=tmp_path))
+    bound = platform.bind(tmp_path, "Provider changed a required guide")
+    assert schema.validate_engineering_review(review, workspace=tmp_path)
+    refreshed = engineering(tmp_path)
+    updated = engineer(tmp_path, refreshed, bound["revision"])
+    updated["skills"][0]["references"] = [ref, other]
+    for actor in ("backend-test", "reviewer-1"):
+        platform.read_skill(tmp_path, SOURCE, actor, (ref, other))
+    assert previous.read_bytes() == original
+    assert not schema.validate_engineering_review(refreshed, workspace=tmp_path)
+    assert schema.validate_engineering_review(review, workspace=tmp_path)
     command(tmp_path, "read", "--source", SOURCE, "--agent-id", "reviewer-1",
             "--reference", "references/../SKILL.md", expected=2)
+
+
+@pytest.mark.parametrize("name", ["SKILL.md", ".internal.md", "references/.draft.md", "../other.md",
+                                  "tools/docs.md", "guide.py", "references/../notes.md"])
+def test_disallow_unsupported_or_out_of_scope_guides(tmp_path, name):
+    with pytest.raises(ValueError, match="skill reference"):
+        platform._reference(tmp_path, name)
 
 
 @pytest.mark.parametrize("stamp", ["1990-01-01T00:00:00Z", "2099-01-01T00:00:00Z"])
@@ -157,11 +235,28 @@ def test_source_check_must_belong_to_run(tmp_path, stamp):
     assert any("during the current run" in g for g in schema.validate_engineering_review(review, workspace=tmp_path))
 
 
+def test_rebinding_changed_guidance_requires_fresh_source_checks(tmp_path):
+    project(tmp_path)
+    intake(tmp_path, OBJECTIVE)
+    original = platform.bind(tmp_path)
+    prior = (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat()
+    run_continuity.update_marker(tmp_path, started_at=prior)
+    fresh = platform.bind(tmp_path, "Reference retired by provider")
+    assert original["revision"] != fresh["revision"]
+    review = engineering(tmp_path)
+    ctx = engineer(tmp_path, review, fresh["revision"])
+    ctx["sources"][0]["checked_at"] = prior
+    assert any("during the current run" in g for g in schema.validate_engineering_review(review, workspace=tmp_path))
+    ctx["sources"][0]["checked_at"] = datetime.now(timezone.utc).isoformat()
+    assert not schema.validate_engineering_review(review, workspace=tmp_path)
+
+
 @pytest.mark.parametrize("criterion", [
     "Demonstrate a 2x speed improvement on the same workload",
     "Optimize execution speed by 2x",
     "Reduce runtime by 2×",
     "Achieve faster query performance",
+    "Reduce duration",
 ])
 def test_declared_performance_goal_cannot_pass_unmeasured_even_without_intake(tmp_path, criterion):
     project(tmp_path, with_skill=False)
@@ -189,6 +284,34 @@ def test_declared_performance_goal_cannot_pass_unmeasured_even_without_intake(tm
     ({"criterion": "Optimize execution speed by 2x", "candidate": 51}, False),
     ({"direction": "higher", "candidate": 210}, False),
     ({"direction": "higher", "metric": "throughput", "candidate": 210}, True),
+    ({"metric": "p95_latency_ms", "direction": "higher", "candidate": 210}, False),
+    ({"metric": "wall-clock time (ms)", "direction": "higher", "candidate": 210}, False),
+    ({"metric": "rows_per_second", "direction": "lower"}, False),
+    ({"correctness_check": "TODO"}, False),
+    ({"criterion": "Halve runtime", "candidate": 51}, False),
+    ({"criterion": "Double throughput", "candidate": 49}, False),
+    ({"criterion": "Increase throughput by 2x", "candidate": 49}, False),
+    ({"criterion": "Halve latency", "metric": "throughput", "direction": "higher", "candidate": 200}, False),
+    ({"criterion": "Reduce runtime by 50%", "candidate": 51}, False),
+    ({"criterion": "Reduce runtime by 50%", "candidate": 50}, True),
+    ({"criterion": "Increase throughput by 50%", "metric": "throughput",
+      "direction": "higher", "unit": "rows/s", "candidate": 149}, False),
+    ({"criterion": "Increase throughput by 50%", "metric": "throughput",
+      "direction": "higher", "unit": "rows/s", "candidate": 150}, True),
+    ({"criterion": "Increase throughput by 14%", "metric": "throughput",
+      "direction": "higher", "unit": "rows/s", "candidate": 114}, True),
+    ({"criterion": "Optimize throughput by 20%", "metric": "throughput",
+      "direction": "higher", "unit": "rows/s", "candidate": 119}, False),
+    ({"criterion": "Increase throughput by 50%", "candidate": 50}, False),
+    ({"criterion": "Run 50% faster", "candidate": 70}, False),
+    ({"performance_target": LATENCY, "metric": "p95_latency", "unit": "ms"}, True),
+    ({"performance_target": LATENCY, "metric": "p95_latency", "unit": "ms", "candidate": 51}, False),
+    ({"performance_target": LATENCY, "metric": "p95_latency", "unit": "seconds"}, False),
+    ({"performance_target": LATENCY, "metric": "p50_latency", "unit": "ms"}, False),
+    ({"criterion": "Keep p95 latency under 50ms", "performance_target": LATENCY,
+      "metric": "p95_latency", "unit": "ms", "candidate": 50}, False),
+    ({"criterion": "Keep p95 latency under 50ms", "performance_target": LATENCY,
+      "metric": "p95_latency", "unit": "ms", "candidate": 49.99}, True),
 ])
 def test_comparable_bound_benchmark(tmp_path, change, expected):
     project(tmp_path, with_skill=False)
@@ -196,6 +319,9 @@ def test_comparable_bound_benchmark(tmp_path, change, expected):
     objective = {"id": "TIME", "criterion": "Finish the representative job", "min_speedup": 2}
     if "criterion" in change:
         objective = {"id": "TIME", "criterion": change.pop("criterion")}
+    if "performance_target" in change:
+        objective.pop("min_speedup", None)
+        objective["performance_target"] = change.pop("performance_target")
     intake(tmp_path, objective)
     bound = platform.bind(tmp_path)
     evidence = _task_evidence(tmp_path)
@@ -235,6 +361,41 @@ def test_runtime_version_check_needs_no_benchmark(tmp_path):
     review = engineering(tmp_path)
     review["objectives"][0]["criterion"] = "Verify the runtime version and retain all rows"
     assert schema.validate_engineering_review(review, workspace=tmp_path) == []
+
+
+@pytest.mark.parametrize("bad", [{"unit": ""}, {"direction": "higher"}, {"limit": True}, {"limit": 0}])
+def test_inconsistent_targets_fail_at_intake(tmp_path, bad):
+    project(tmp_path, with_skill=False)
+    intake(tmp_path, {**OBJECTIVE, "performance_target": {**LATENCY, **bad}})
+    with pytest.raises(ValueError, match="performance_target"):
+        platform.bind(tmp_path)
+
+
+@pytest.mark.parametrize("criterion", ["Reduce latency by 20% and increase throughput by 40%",
+                                       "Keep p95 latency under 50ms"])
+def test_separate_and_bind_performance_budgets_at_intake(tmp_path, criterion):
+    project(tmp_path, with_skill=False)
+    intake(tmp_path, {**OBJECTIVE, "criterion": criterion})
+    with pytest.raises(ValueError, match="performance"):
+        platform.bind(tmp_path)
+
+
+@pytest.mark.parametrize("change", [{"limit": 500}, {"unit": "seconds"}, {"metric": "p50_latency"},
+                                    {"metric": "throughput", "direction": "higher", "unit": "rows/s"}])
+def test_stated_budget_conflicts_with_structured_target(tmp_path, change):
+    project(tmp_path, with_skill=False)
+    intake(tmp_path, {**OBJECTIVE, "criterion": "Keep p95 latency under 50ms",
+                      "performance_target": {**LATENCY, **change}})
+    with pytest.raises(ValueError, match="time budget"):
+        platform.bind(tmp_path)
+
+
+@pytest.mark.parametrize("dimension", ["quality", "platform", "performance"])
+def test_bare_verdict_is_not_engineering_evidence(tmp_path, dimension):
+    project(tmp_path, with_skill=False)
+    review = engineering(tmp_path)
+    review[dimension]["evidence"] = ["Pass"]
+    assert any(dimension in g for g in schema.validate_engineering_review(review, workspace=tmp_path))
 
 
 def test_case_variation_cannot_turn_a_producer_into_a_reviewer(tmp_path):

@@ -15,7 +15,7 @@
           ██    ██      ██   ██ ██  ██  ██           ██ ██  ██ ██
           ██    ███████ ██   ██ ██      ██      ███████ ██ ██   ██
 
-                        ─── C T 6 ───   v 4 . 2 . 0
+                        ─── C T 6 ───   v 4 . 3 . 0
 ```
 
 > **CLAUDE TEAM SIX (CT6)** — spec-to-production multi-agent coding pipeline
@@ -36,9 +36,9 @@
 > `/architect-team`, `/architect-team:bug-fix`, `/architect-team:mini`,
 > `/architect-team:inject`). CLAUDE TEAM SIX is the user-facing name.
 
-![version](https://img.shields.io/badge/version-4.2.0-2563EB?style=flat-square)
+![version](https://img.shields.io/badge/version-4.3.0-2563EB?style=flat-square)
 ![license](https://img.shields.io/badge/license-MIT-3FB950?style=flat-square)
-![tests](https://img.shields.io/badge/tests-9400%20passing-3FB950?style=flat-square)
+![tests](https://img.shields.io/badge/tests-9535%20passing-3FB950?style=flat-square)
 ![claude code](https://img.shields.io/badge/Claude%20Code-plugin-7C3AED?style=flat-square)
 
 ## Install and run CT6 in Codex
@@ -155,17 +155,19 @@ the current release's spotlight, below.
 
 ```
 ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
-█▓▒░  ◆  NEW IN v4.2.0  ◆  ░▒▓█
+█▓▒░  ◆  NEW IN v4.3.0  ◆  ░▒▓█
 ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
 ```
 
-### v4.2.0 — Platform review and operational evidence
+### v4.3.0 — Current approvals and platform verification
 
-The factory now uses supplied platform skills and checks current guidance against the deployed runtime. The lead binds objectives at intake. Independent reviewers check the same objectives, changed files, engineering quality and platform fit. A speed target requires comparable measurements and a correctness check.
+Start with the [development flow](docs/CT6-Process-Map.html). Open it locally to explore 18 inputs, follow the six pipelines or locate a source skill. The map shows the review loop, how to handle a failed check and where the decision history goes.
 
-The local decision history connects questions, answers, agent returns, corrections, test results and acceptance. Worktrees inherit project logging choices. Archived events can reach configured AWS, Azure or GCP destinations through the explicit exporter. Runtime data stays out of product commits.
+Each producer and reviewer uses the supplied platform guidance, including nested catalogs and references beside a skill. Reviews cover each execution platform separately. A faster implementation must preserve correct results, meet its measured target and pass engineering review.
 
-Final delivery reconciles individual verdicts and verifies the Git tree that will ship. Both host packages use the same checks. The [process map](docs/CT6-Process-Map.html) follows six routes across the shared skills.
+New work, a changed requirement or a later failure reopens approval. Resolve findings against the affected task and check, then renew independent review and acceptance of the integrated change. Local evidence stays outside Git.
+
+Use the optional [platform check](docs/PLATFORM_VERIFICATION.md) and [cloud check](docs/CLOUD_VERIFICATION.md) to verify specific connections. Both run offline by default.
 
 Full detail in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/RELEASE_HISTORY.md`](docs/RELEASE_HISTORY.md).
 
