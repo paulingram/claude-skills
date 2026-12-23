@@ -25,6 +25,11 @@ plugin name. Verify current official guidance against pinned/deployed versions.
 Carry that context into every worker and reviewer brief. The shared engineering
 review applies to lead and worker output, with current-artifact evidence; use
 the shared completion audit's `--check --final` form at final completion.
+Stage only reviewed paths. In all six lanes use
+`python3 "$CT6_ROOT/hooks/git_identity.py" --cwd "<workspace>" git -- commit -m "<message>"`
+and the same wrapper with `git -- push -u origin "<current-branch>"` for an
+authorized push. It checks the isolated index and committed tree. On drift,
+repeat the affected tests and independent review before publishing.
 
 Use `python3 "$CT6_ROOT/hooks/decision_trace.py"` for semantic logging and local
 review. Supply `--agent-id`/`--parent-agent-id` or `CT6_TRACE_AGENT_ID` when the
@@ -33,6 +38,14 @@ answers/impact, assignments, results, feedback, acceptance, reviews, and tests.
 Hooks also record lifecycle metadata. Logs/configuration stay local and excluded
 from Git; cloud export requires explicit configuration. Cloud-orchestrated
 ChatGPT Work does not execute this local adapter automatically.
+
+Before delegation the lead binds `engineering_objectives` from intake using
+`python3 "$CT6_ROOT/hooks/platform_evidence.py" bind --workspace .`. Each producer and reviewer reads
+applicable supplied skills via `python3 "$CT6_ROOT/hooks/platform_evidence.py" read --workspace . --source <catalog-path> --agent-id <actor>`.
+Keep one run ID from engagement. Link each return to its assignment, each
+disposition to review evidence, and each observed question or test to its
+semantic record. Before final shipment the lead checks
+`python3 "$CT6_ROOT/hooks/decision_trace.py" audit --workspace . --run-id <id>` and final acceptance.
 
 Use the shared CT6 worktree lifecycle helper for cleanup. It preserves a traced
 run's `.architect-team/` evidence under the main checkout's

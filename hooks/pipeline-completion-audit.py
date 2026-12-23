@@ -152,8 +152,10 @@ from typing import Any
 # (``hooks.pipeline_completion_audit`` — repo root on sys.path) and as a bare
 # module (the hook-runner executes hooks with the ``hooks/`` dir on sys.path).
 try:  # pragma: no cover - exercised by both import paths
+    from hooks import shipping
     from hooks.shared_rule_constants import TEST_FAILURE_ORIGINS
 except ImportError:  # pragma: no cover - bare-module fallback
+    import shipping
     from shared_rule_constants import TEST_FAILURE_ORIGINS
 
 # R1a (v3.10.0) — the JSON reader has a single definition in
@@ -546,43 +548,29 @@ def _at_completion_boundary(at: Path) -> bool:
     return False
 
 
-def _master_changed_artifacts(at: Path) -> tuple[list[str], list[str]]:
-    """Read the integrated run diff, including lead and untracked current work.
-
-    Runtime records are deliberately outside the reviewed product artifact set.
-    A baseline is already part of the CT6 dispatch contract; if it cannot be
-    established a new-contract final review cannot assert full diff coverage.
-    """
+def _master_scope(at: Path, ship_tree: str | None = None) -> tuple[list[str], dict, list[str]]:
+    """Read the integrated diff, including newly staged and untracked paths."""
     baseline = _run_baseline_sha(at)
     if not baseline or not re.fullmatch(r"[0-9a-fA-F]{7,64}", baseline):
-        return [], ["master engineering review needs the recorded baseline_sha to verify the integrated diff"]
-    root = at.parent
-
-    def names(args: list[str]) -> list[str] | None:
-        try:
-            result = subprocess.run(["git", *args], cwd=root, capture_output=True,
-                                    text=True, encoding="utf-8", errors="replace", timeout=_GIT_TIMEOUT_SECONDS)
-        except (OSError, subprocess.SubprocessError):
-            return None
-        if result.returncode != 0:
-            return None
-        return [name for name in result.stdout.split("\0") if name]
-
-    changed = names(["diff", "--name-only", "--no-renames", "-z", baseline, "--"])
-    untracked = names(["ls-files", "--others", "--exclude-standard", "-z"])
-    if changed is None or untracked is None:
-        return [], ["master engineering review cannot read the integrated Git diff and untracked files"]
-    start = _run_start_epoch(root, at, baseline)
-    for rel in untracked:
-        try:
-            if start is None or (root / rel).lstat().st_mtime >= start:
-                changed.append(rel)
-        except OSError:
-            return [], [f"master engineering review cannot inspect changed artifact {rel!r}"]
-    return sorted({rel for rel in changed if rel and not rel.startswith((".architect-team/", ".git/"))}), []
+        return [], {}, ["master engineering review needs the recorded baseline_sha to verify the integrated diff"]
+    marker = _load_json(at / "active-run.json")
+    try:
+        paths, entries = shipping.review_scope(
+            at.parent, marker if isinstance(marker, dict) else {}, baseline, ship_tree,
+        )
+        return paths, entries, []
+    except (shipping.ShippingError, OSError, ValueError) as exc:
+        return [], {}, [f"master engineering review cannot verify the integrated Git diff: {exc}"]
 
 
-def _audit_master_review(at: Path, *, final: bool = False) -> list[str]:
+def _master_changed_artifacts(at: Path, review: dict | None = None) -> tuple[list[str], list[str]]:
+    paths, entries, gaps = _master_scope(at)
+    if isinstance(review, dict) and isinstance(review.get("artifacts"), list):
+        gaps.extend(shipping.check_objects(at.parent, entries, review))
+    return paths, gaps
+
+
+def _audit_master_review(at: Path, *, final: bool = False, ship_tree: str | None = None) -> list[str]:
     """Check the latest independent audit and bind new-run final reviews.
 
     Missing master evidence blocks new-contract completion, but not early
@@ -635,7 +623,7 @@ def _audit_master_review(at: Path, *, final: bool = False) -> list[str]:
             f"re-run the audit before the run completes"
         )
     if latest is not None and ((required and completion) or "engineering_review" in latest):
-        artifacts, diff_gaps = _master_changed_artifacts(at)
+        artifacts, entries, diff_gaps = _master_scope(at, ship_tree)
         violations.extend(diff_gaps)
         marker = _load_json(at / "active-run.json")
         producer = marker.get("session_id") if isinstance(marker, dict) else None
@@ -649,6 +637,11 @@ def _audit_master_review(at: Path, *, final: bool = False) -> list[str]:
                 expected_producer=producer if isinstance(producer, str) and producer.strip() else None,
                 required_artifacts=artifacts,
             ))
+            if not violations:
+                try:
+                    violations.extend(shipping.check_objects(at.parent, entries, latest["engineering_review"]))
+                except shipping.ShippingError as exc:
+                    violations.append(f"master engineering review cannot verify shipping tree: {exc}")
     return finish()
 
 
@@ -988,14 +981,9 @@ def _converge_record_problem(path: Path, *, entry: dict | None = None,
         why = "; ".join(str(r) for r in reasons) if isinstance(reasons, list) and reasons else "converged is not true"
         return f"records that the reviewers did NOT converge ({why})"
     result = data.get("result")
-    if isinstance(result, dict):
-        nested = result.get("record") if isinstance(result.get("record"), dict) else {}
-        verdicts = result.get("verdicts", nested.get("verdicts"))
-        required = required or "engineering_review_contract" in result or "engineering_review_contract" in nested
-        required = required or (isinstance(verdicts, list) and any(
-            isinstance(verdict, dict) and "engineering_review" in verdict for verdict in verdicts
-        ))
-    if required:
+    # Recheck serialized approvals even for generic gates. Count-only legacy
+    # results are still supported by evaluate(), with their original rules.
+    if required or isinstance(result, dict):
         try:
             import importlib.util as _ilu
             source = Path(__file__).resolve().parents[1] / "scripts" / "converge" / "record.py"
@@ -1004,19 +992,20 @@ def _converge_record_problem(path: Path, *, entry: dict | None = None,
                 return "cannot load the shared engineering convergence validator"
             module = _ilu.module_from_spec(spec)
             spec.loader.exec_module(module)
+            required = required or module._has_engineering_review(result)
             marker = _load_json(at / "active-run.json")
             producer = marker.get("session_id") if isinstance(marker, dict) else None
-            master_required = declared_master or data.get("kind") == "master-review"
+            master_required = required and (declared_master or data.get("kind") == "master-review")
             artifacts = None
             if master_required:
                 if not isinstance(producer, str) or not producer.strip():
                     return "has no current lead session identity for master engineering review"
-                artifacts, scope_gaps = _master_changed_artifacts(at)
+                artifacts, scope_gaps = _master_changed_artifacts(at, module.first_review(result))
                 if scope_gaps:
                     return "cannot establish integrated review scope: " + "; ".join(scope_gaps)
             expected = entry.get("reviewers") if isinstance(entry, dict) else None
             _, reasons = module.evaluate(result, expected,
-                                         workspace=at.parent, engineering_required=True,
+                                         workspace=at.parent, engineering_required=required, declaration=entry,
                                          expected_producer=producer if master_required else None,
                                          required_artifacts=artifacts)
             if reasons:
@@ -2233,7 +2222,7 @@ def _audit_required_reads(root: Path, at: Path) -> list[str]:
     return violations
 
 
-def audit(root: Path, *, final: bool = False) -> tuple[bool, list[str]]:
+def audit(root: Path, *, final: bool = False, ship_tree: str | None = None) -> tuple[bool, list[str]]:
     """Audit a workspace. Returns (is_real_run, violations)."""
     at = root / ".architect-team"
     if not _is_real_run(at) and not (at / "active-run.json").is_file():
@@ -2243,7 +2232,7 @@ def audit(root: Path, *, final: bool = False) -> tuple[bool, list[str]]:
     violations += _audit_editability(at)
     violations += _audit_test_completeness(at)
     violations += _audit_visual_fidelity(at)
-    violations += _audit_master_review(at, final=final)
+    violations += _audit_master_review(at, final=final, ship_tree=ship_tree)
     violations += _audit_openspec_validation(root, at)
     violations += _audit_documentation_currency(at)
     violations += _audit_bug_fix_testing(at)
@@ -2255,6 +2244,18 @@ def audit(root: Path, *, final: bool = False) -> tuple[bool, list[str]]:
     violations += _audit_release_backing(root, at)
     violations += _audit_diagnosis_falsified(root, at)
     violations += _audit_required_reads(root, at)
+    if final:
+        try:
+            try:
+                from hooks.trace_audit import final_check
+            except ImportError:
+                from trace_audit import final_check
+            marker = _load_json(at / "active-run.json")
+            intake = _load_json(at / "intake-state.json")
+            violations += final_check(root, marker if isinstance(marker, dict) else {},
+                                     intake if isinstance(intake, dict) else {})
+        except Exception as exc:
+            violations.append(f"Cannot establish final decision audit coverage ({type(exc).__name__})")
     return True, violations
 
 
@@ -3587,7 +3588,10 @@ def main(argv: list[str]) -> int:
                 return 0
             if not final and _in_progress_is_fresh(at):
                 return 0  # v2.16.0 — actively mid-execution
-            is_real, violations = audit(root, final=final)
+            tree = argv[argv.index("--ship-tree") + 1] if "--ship-tree" in argv else None
+            if tree is not None and (not tree or not final or not shipping.contract_marker(root)):
+                return _emit_block(["shipping requires the original engineering run marker and --final"])
+            is_real, violations = audit(root, final=final, ship_tree=tree)
             if final and (at / ESCALATION_MARKER).exists():
                 is_real = True
                 violations.append("cannot complete while required owner input is still pending")

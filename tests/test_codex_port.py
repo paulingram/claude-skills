@@ -266,8 +266,11 @@ def test_skill_gate_and_ledger(plugin, tmp_path):
         ]:
             print(json.dumps({"type": "response_item", "payload": dict(item, call_id="id")}), file=out)
     hook(plugin, tmp_path, "PostToolUse", tool_response=body, **post)
-    assert json.loads((state / "active-run.json").read_text())["skill"] == skill
-    save(state / "intake-state.json", {"run_id": "r1", "status": "in_progress", "phase": 1})
+    marker = json.loads((state / "active-run.json").read_text())
+    assert marker["skill"] == skill
+    run_id = marker["run_id"]
+    assert run_id
+    save(state / "intake-state.json", {"run_id": run_id, "status": "in_progress", "phase": 1})
     chapter = "skills/common-pipeline-conventions/references/INDEX.md"
     hook(
         plugin,
@@ -278,7 +281,7 @@ def test_skill_gate_and_ledger(plugin, tmp_path):
         tool_response=invoke(plugin, tmp_path, "read", chapter),
         **arg,
     )
-    ledger = state / "run-history/r1-toolcalls.jsonl"
+    ledger = state / f"run-history/{run_id}-toolcalls.jsonl"
     assert [json.loads(x)["tool"] for x in ledger.read_text().splitlines()] == ["Skill", "Read"]
     hook(
         plugin,

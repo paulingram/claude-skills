@@ -961,10 +961,21 @@ def _git_identity_check(payload: dict[str, Any]) -> tuple[int, str]:
         command = inp.get("command")
         if not isinstance(command, str) or not command.strip():
             return 0, ""
-        if not _gi.is_commit_authoring_command(command):
-            return 0, ""
         cwd = payload.get("cwd")
         if not isinstance(cwd, str) or not cwd.strip():
+            return 0, ""
+        for root in _gi.direct_shipping_roots(command, cwd):
+            try:
+                run = _gi.shipping.contract_marker(root)
+            except _gi.shipping.ShippingError as exc:
+                return 2, str(exc)
+            if run and not _rc.marker_is_stale(run):
+                return 2, (
+                    "Reviewed shipping requires git_identity.py --cwd <worktree> git -- "
+                    "commit -m <message> or push [-u] <remote> <current-branch>. "
+                    "The wrapper audits the exact tree before commit and publication."
+                )
+        if not _gi.is_commit_authoring_command(command):
             return 0, ""
         marker = _rc.read_marker(cwd)
         if not isinstance(marker, dict) or marker.get("status") != "active":

@@ -90,6 +90,7 @@ while (true) {
         `Audit these artifacts independently; do not assume the other reviewers exist: ${artifacts.join(', ') || '(see your brief)'}.`,
         a.reviewerPrompt || '',
         engineeringRequired ? 'Read the platform-engineering policy and the shared engineering_review contract in hooks/review_evidence_schema.py. Independently verify objectives, engineering quality, platform fit and performance tradeoffs. Include your distinct reviewer identity, every producer including the lead session, current artifact hashes, platform skill reads and current version-compatible sources. Return engineering_review; never trade correctness or maintainability for speed.' : '',
+        engineeringRequired ? 'Inspect the integrated diff and staged changes, including deletions and new paths. Bind executable mode 100755 and symlink mode 120000 explicitly. Reject any disagreement between staged objects and reviewed bytes.' : '',
         `Return status "ok" only when you found nothing to fix; otherwise "deficient" with every deficiency (where, what, evidence).`,
       ].join('\n'),
       Object.assign({ label: `${kind} review ${round}.${i + 1}`, phase: 'Review', schema: REVIEW_SCHEMA },
@@ -106,15 +107,16 @@ while (true) {
     if (Array.isArray(v.deficiencies)) deficiencies.push(...v.deficiencies)
     if (engineeringRequired) {
       const r = v.engineering_review
+      const identity = typeof r?.reviewer === 'string' ? r.reviewer.trim().toLowerCase() : ''
       const complete = r && r.version === 1 && typeof r.reviewer === 'string' && r.reviewer.trim() &&
-        Array.isArray(r.producers) && r.producers.length && !r.producers.includes(r.reviewer) &&
+        Array.isArray(r.producers) && r.producers.length && !r.producers.some(p => String(p).trim().toLowerCase() === identity) &&
         Array.isArray(r.artifacts) && r.artifacts.length && Array.isArray(r.objectives) && r.objectives.length &&
         r.quality?.verdict === 'pass' && r.platform?.verdict === 'pass' && r.performance?.quality_preserved === true
-      if (!complete || identities.has(r?.reviewer)) {
+      if (!complete || identities.has(identity)) {
         ok = false
         deficiencies.push({where: 'engineering_review', what: 'Return a complete independent engineering review with a unique reviewer identity; the shared recorder validates its evidence and current artifact hashes.'})
       }
-      if (complete) identities.add(r.reviewer)
+      if (complete) identities.add(identity)
     }
     if (ok) okCount += 1
   }

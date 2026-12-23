@@ -11,6 +11,7 @@ import json
 import shutil
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -51,7 +52,7 @@ def engineering(root: Path, reviewer: str = "reviewer-1", producer: str = "backe
                 "skill_status": "not-applicable",
                 "skills": [],
                 "skill_note": "Inspected the supplied skill catalog; no platform-specific Python skill is available",
-                "sources": [{"reference": "https://docs.python.org/3.11/reference/simple_stmts.html", "checked_at": "2026-12-22T14:00:00Z", "compatibility": "The configured Python 3.11 runtime supports return"}],
+                "sources": [{"reference": "https://docs.python.org/3.11/reference/simple_stmts.html", "checked_at": datetime.now(timezone.utc).isoformat(), "compatibility": "The configured Python 3.11 runtime supports return"}],
                 "constraints": ["Must run in the installed Python environment"],
                 "deviations": [],
             }],

@@ -29,6 +29,12 @@ Refresh evidence after any later artifact change. Trace every reviewer result,
 feedback, test outcome, and acceptance decision. A passing transformation alone
 does not establish objective coverage, quality, or platform fit.
 
+Stage only reviewed files. Follow `git-commit-identity.md` for both
+`git_identity.py git -- commit -m "<message>"` and any authorized
+`git_identity.py git -- push -u origin <current-branch>`. The wrapper checks
+the isolated index and committed tree. On drift, stop and repeat the affected
+tests and independent review before publication.
+
 ### The report records the sample-first disposition (v4.0.0)
 
 The final report states, per sample-first transformation, `on` (the sample plan path and its per-stratum `diff` evidence, with the full run as the gate) or `off` with its source — the `--full-data` flag or the named project principle — so a reader knows whether the change was iterated on a sample or only ever run in full. It also carries the D−1 warm-catalog verdict and the D7 no-connection boundary unchanged.

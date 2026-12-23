@@ -89,3 +89,11 @@ responses and their impact, assignments, agent results, feedback, acceptance,
 reviews, and test outcomes with linked run/task/agent/decision IDs. Record concise
 outward rationale and evidence, not private internal reasoning or raw secrets.
 The local trace is excluded from Git; cloud export requires a configured opt-in.
+
+Before delegation the lead binds `engineering_objectives` from intake using
+`python3 "${CLAUDE_PLUGIN_ROOT}/hooks/platform_evidence.py" bind --workspace .`. Each producer and reviewer reads
+applicable supplied skills via `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/platform_evidence.py" read --workspace . --source <catalog-path> --agent-id <actor>`.
+Keep one run ID from engagement. Link each return to its assignment, each
+disposition to review evidence, and each observed question or test to its
+semantic record. Before final shipment the lead checks
+`python3 "${CLAUDE_PLUGIN_ROOT}/hooks/decision_trace.py" audit --workspace . --run-id <id>` and final acceptance.

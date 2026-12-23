@@ -58,7 +58,7 @@ DEFAULT_CONFIG = {
               "batch_size": 100},
 }
 SEMANTIC_EVENTS = (
-    "assessment", "decision", "question.asked", "user.response", "plan.changed",
+    "assessment", "decision", "question.asked", "question.closed", "user.response", "plan.changed",
     "agent.dispatch", "agent.result", "agent.feedback", "acceptance",
     "review.result", "test.result", "trace.export", "trace.failure",
 )
@@ -74,7 +74,8 @@ EVENT_TYPES = frozenset(SEMANTIC_EVENTS) | frozenset(HOOK_EVENT_TYPES.values())
 _METADATA_KEYS = frozenset((
     "hook_event", "tool_name", "tool_use_id", "agent_type", "agent_identity",
     "source", "platform", "skill", "version", "check_name", "verdict",
-    "status", "error_code", "exit_code", "duration_ms", "scope",
+    "status", "error_code", "exit_code", "duration_ms", "scope", "child_agent_id",
+    "activity",
 ))
 _RAW_CONTENT_KEYS = frozenset((
     "prompt", "raw_prompt", "transcript", "raw_transcript", "messages",
@@ -209,6 +210,10 @@ def make_event(*, event_type: str, summary: str, rationale: str = "",
     if not 2048 <= max_event_bytes <= MAX_EVENT_BYTES:
         raise TraceError("max_event_bytes is outside the supported range")
     cut: set[str] = set()
+    if event_type == "agent.dispatch" and isinstance(metadata, dict) and metadata.get("child_agent_id"):
+        if parent_agent_id:
+            raise TraceError("specify a single dispatch parent")
+        agent_id, parent_agent_id = metadata["child_agent_id"], agent_id
     rec: dict[str, Any] = {
         "schema": SCHEMA, "event_id": str(uuid.uuid4()),
         "timestamp": _utc(timestamp).isoformat(timespec="microseconds").replace("+00:00", "Z"),
@@ -264,7 +269,55 @@ def make_event(*, event_type: str, summary: str, rationale: str = "",
         cut.add(name)
         rec["truncated"] = True
         rec["truncated_fields"] = sorted(cut)
+    if cut.intersection(("agent_id", "parent_agent_id", "task_id", "run_id", "decision_id")) and event_type in (
+        "agent.dispatch", "agent.result", "acceptance", "agent.feedback"
+    ):
+        raise TraceError("use shorter, unambiguous relationship identifiers")
+    _check_record(rec)
     return rec
+
+
+def _check_record(row: dict[str, Any]) -> None:
+    """Enforce the minimum facts necessary to audit explicit semantic events."""
+    kind = row["event_type"]
+    if kind == "agent.result" and row["metadata"].get("source") == "convergence-history":
+        if row["content_excerpt"] and row["evidence_refs"]:
+            return  # Historical fixer observation, never an acceptance.
+    required = {
+        "question.asked": ("agent_id", "decision_id", "rationale"),
+        "question.closed": ("agent_id", "decision_id", "related_event_ids", "rationale"),
+        "user.response": ("agent_id", "decision_id", "content_excerpt"),
+        "agent.dispatch": ("agent_id", "parent_agent_id", "task_id", "rationale"),
+        "agent.result": ("agent_id", "parent_agent_id", "related_event_ids", "evidence_refs"),
+        "agent.feedback": ("agent_id", "related_event_ids", "rationale"),
+        "acceptance": ("agent_id", "related_event_ids", "evidence_refs"),
+        "test.result": ("agent_id", "evidence_refs"),
+    }
+    if kind == "agent.feedback" and row["metadata"].get("source") == "convergence-history":
+        if row["content_excerpt"] and row["evidence_refs"]:
+            return
+    missing = [key for key in required.get(kind, ()) if not row.get(key)]
+    if kind == "user.response" and not row["related_event_ids"] and row["outcome"] != "volunteered":
+        missing.append("related_event_ids")
+    if kind in ("agent.dispatch", "agent.result") and row["agent_id"] == row["parent_agent_id"]:
+        missing.append("distinct parent")
+    if kind == "acceptance" and row["outcome"] not in {"accepted", "rejected", "unverified", "cancelled"}:
+        missing.append("acceptance outcome")
+    if kind == "question.closed" and row["outcome"] not in {"withdrawn", "cancelled", "superseded"}:
+        missing.append("closure disposition")
+    if kind == "test.result":
+        if not row["metadata"].get("check_name"):
+            missing.append("check_name")
+        code = row["metadata"].get("exit_code")
+        outcome = row["outcome"]
+        if outcome in {"skipped", "unavailable", "not-applicable"}:
+            if not row["rationale"] or code is not None:
+                missing.append("nonexecution reason without exit code")
+        elif (not code or not re.fullmatch(r"-?[0-9]{1,10}", code)
+              or outcome != ("passed" if int(code) == 0 else "failed")):
+            missing.append("test outcome matching exit_code")
+    if missing:
+        raise TraceError(kind + " requires " + ", ".join(missing))
 
 
 # Directory descriptors anchor all POSIX IO below a checked workspace. Windows
@@ -490,22 +543,102 @@ def validate_config(config: Any) -> dict[str, Any]:
     return out
 
 
-def _config(state: _Directory, create: bool = False) -> dict[str, Any]:
+def _local_config(state: _Directory) -> dict[str, Any] | None:
     try:
-        return validate_config(json.loads(state.read("trace-config.json", MAX_INPUT_BYTES)))
+        raw = json.loads(state.read("trace-config.json", MAX_INPUT_BYTES))
     except FileNotFoundError:
-        value = copy.deepcopy(DEFAULT_CONFIG)
-        if create:
-            state.atomic("trace-config.json", _json_bytes(value))
-        return value
+        return None
     except json.JSONDecodeError:
         raise TraceError("trace config is malformed") from None
+    if not isinstance(raw, dict):
+        raise TraceError("trace config must be an object")
+    return raw
+
+
+def _project_policy(workspace: Path) -> dict[str, Any] | None:
+    """Read only the verified primary checkout's private, untracked policy.
+
+    A normal checkout has a .git directory. A Git file can indicate either
+    a linked checkout or a separate gitdir, so compare actual Git metadata.
+    Do not copy a default config into a child, which would mask future opt-outs.
+    """
+    if not (workspace / ".git").is_file():
+        return None
+    metadata = _git(workspace, "rev-parse", "--absolute-git-dir", "--git-common-dir")
+    parts = metadata.stdout.splitlines()
+    if metadata.returncode or len(parts) != 2:
+        raise TraceError("cannot determine project tracing policy")
+    if Path(parts[0]).resolve() == (workspace / parts[1]).resolve():
+        return None
+    try:
+        if __package__:
+            from .trace_preservation import _primary_checkout
+        else:
+            from trace_preservation import _primary_checkout
+        main = _primary_checkout(workspace, None)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        raise TraceError("cannot verify primary checkout for tracing") from exc
+    tracked = _git(main, "ls-files", "--", CONFIG_RELATIVE_PATH)
+    if tracked.returncode or tracked.stdout.strip():
+        raise TraceError("project trace config is tracked or cannot be checked")
+    with _Directory.root(main) as root:
+        if not root._stat(".architect-team"):
+            return copy.deepcopy(DEFAULT_CONFIG)
+        with root.child(".architect-team") as state:
+            return validate_config(_local_config(state) or {})
+
+
+def _effective_config(local: dict[str, Any] | None, project: dict[str, Any] | None,
+                      *, configuring: bool = False) -> dict[str, Any]:
+    if project is None:
+        return validate_config(local or {})
+    # Local storage/retention overrides are explicit. A linked checkout may
+    # narrow cloud scope or opt out, never re-enable or redirect a project sink.
+    merged = {**project, **(local or {})}
+    if local is not None and isinstance(local.get("cloud"), dict):
+        merged["cloud"] = {**project["cloud"], **local["cloud"]}
+    value = validate_config(merged)
+    value["enabled"] = project["enabled"] and value["enabled"]
+    cloud = value["cloud"]
+    cloud["enabled"] = project["cloud"].get("enabled", False) and cloud.get("enabled", False)
+    allowed = {item["id"]: item for item in project["cloud"].get("destinations", [])}
+    for item in cloud.get("destinations", []):
+        approved = allowed.get(item["id"])
+        if not approved or _destination_key(item) != _destination_key(approved):
+            if configuring:
+                raise TraceError("worktree destination requires primary checkout configuration")
+            # A primary policy change may invalidate an old local selection.
+            # Keep recording locally without sending to either target.
+            cloud.update(enabled=False, destinations=[])
+            break
+        # Reuse the primary credentials selectors even where a selector does
+        # not affect destination identity, e.g. GCP account and Azure subscription.
+        enabled = item.get("enabled", True) is True and approved.get("enabled", True) is True
+        item.clear()
+        item.update(approved)
+        if not enabled:
+            item["enabled"] = False
+    return value
+
+
+def _config(state: _Directory, create: bool = False) -> dict[str, Any]:
+    project = _project_policy(state.path.parent)
+    local = _local_config(state)
+    value = _effective_config(local, project)
+    if create and local is None and project is None:
+        state.atomic("trace-config.json", _json_bytes(value))
+    return value
 
 
 def _git(workspace: Path | str, *args: str, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
+    # A parent Git hook may set its own worktree and index. They must not
+    # override the explicit checkout when checking policy or tracked paths.
+    env = os.environ.copy()
+    for key in ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"):
+        env.pop(key, None)
     return subprocess.run(["git", "-C", str(workspace), *args], input=input_text,
                           text=True, encoding="utf-8", errors="replace", capture_output=True,
-                          timeout=3, check=False)
+                          timeout=3, check=False, env=env)
 
 
 def _ensure_git_excluded(workspace: Path | str) -> None:
@@ -553,12 +686,15 @@ def _ensure_git_excluded(workspace: Path | str) -> None:
 
 def configure(workspace: Path | str, config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Create default config or replace it with explicitly supplied credential-free config."""
-    value = validate_config(config) if config is not None else None
     with _store(workspace, create=True) as (state, traces), _mutex(traces):
         _ensure_git_excluded(workspace)
-        if value is None:
+        if config is None:
             return _config(state, create=True)
-        state.atomic("trace-config.json", _json_bytes(value))
+        if not isinstance(config, dict):
+            raise TraceError("trace config must be an object")
+        project = _project_policy(state.path.parent)
+        value = _effective_config(config, project, configuring=True)
+        state.atomic("trace-config.json", _json_bytes(config if project is not None else value))
         return value
 
 
@@ -750,10 +886,6 @@ def scan_events(workspace: Path | str, *, limit: int = 1000, reverse: bool = Fal
     """
     if not 1 <= limit <= 10000:
         raise TraceError("scan limit must be between 1 and 10000")
-    events: list[dict[str, Any]] = []
-    invalid, scanned_bytes = 0, 0
-    incomplete = False
-    seen: set[str] = set()
     with contextlib.ExitStack() as stack:
         try:
             _, traces = stack.enter_context(_store(workspace))
@@ -763,40 +895,96 @@ def scan_events(workspace: Path | str, *, limit: int = 1000, reverse: bool = Fal
             segments = _snapshot_segments(traces)
         if reverse:
             segments.reverse()
-        for name, compressed, size in segments:
-            if max_scan_bytes is not None and scanned_bytes >= max_scan_bytes:
+        def chunks():
+            scanned = 0
+            for segment in segments:
+                if max_scan_bytes is not None and scanned >= max_scan_bytes:
+                    yield None  # Signal a partial scan without opening the next segment.
+                    return
+                data = _segment_bytes(traces, *segment)
+                scanned += len(data)
+                yield data
+
+        return _scan_chunks(chunks(), limit=limit, reverse=reverse, skip_ids=skip_ids, filters=filters)
+
+
+_TRACE_TEXT = frozenset({
+    "schema", "event_id", "timestamp", "event_type", "summary", "rationale", "content_excerpt",
+    "outcome", "run_id", "session_id", "agent_id", "parent_agent_id", "task_id", "decision_id",
+    "correlation_id",
+})
+_TRACE_LISTS = frozenset({"related_event_ids", "evidence_refs", "truncated_fields"})
+_TRACE_FIELDS = _TRACE_TEXT | _TRACE_LISTS | {"metadata", "truncated"}
+
+
+def _stored_event(value: Any) -> bool:
+    """Treat journals as untrusted input, including those restored from a snapshot.
+
+    Keep the read contract compatible with older v1 semantics while enforcing
+    the writer's field allowlist. Arbitrary nested payloads must never reach
+    the exporter even when the envelope looks valid.
+    """
+    if (not isinstance(value, dict) or value.get("schema") != SCHEMA or value.keys() - _TRACE_FIELDS
+            or not isinstance(value.get("event_id"), str)
+            or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", value["event_id"])
+            or not isinstance(value.get("timestamp"), str)
+            or not isinstance(value.get("summary"), str) or not value["summary"].strip()
+            or not isinstance(value.get("event_type"), str) or value["event_type"] not in EVENT_TYPES
+            or not isinstance(value.get("truncated", False), bool)):
+        return False
+    try:
+        _utc(value["timestamp"])
+    except (TraceError, OverflowError):
+        return False
+    metadata = value.get("metadata", {})
+    if (not isinstance(metadata, dict) or metadata.keys() - _METADATA_KEYS
+            or any(v is not None and not isinstance(v, str) for v in metadata.values())):
+        return False
+    for field in _TRACE_LISTS:
+        items = value.get(field, [])
+        if not isinstance(items, list) or any(not isinstance(item, str) for item in items):
+            return False
+    return all(value.get(k) is None or isinstance(value[k], str) for k in _TRACE_TEXT)
+
+
+def _scan_chunks(chunks: Iterator[bytes | None], *, limit: int, reverse: bool = False,
+                 skip_ids: set[str] | None = None, filters: dict[str, str] | None = None) -> dict[str, Any]:
+    """Use the same validation, redaction and bounded selection for archived and live events."""
+    events: list[dict[str, Any]] = []
+    invalid, scanned_bytes = 0, 0
+    incomplete = False
+    seen: set[str] = set()
+    for data in chunks:
+        if data is None:
+            incomplete = True
+            break
+        scanned_bytes += len(data)
+        lines = data.splitlines(keepends=True)
+        iterator = reversed(lines) if reverse else iter(lines)
+        for line in iterator:
+            if len(line) > MAX_EVENT_BYTES or not line.endswith(b"\n"):
+                invalid += 1
+                continue
+            try:
+                value = json.loads(line)
+            except (ValueError, RecursionError):
+                invalid += 1
+                continue
+            if not _stored_event(value):
+                invalid += 1
+                continue
+            ident = value["event_id"]
+            if ident in seen or ident in (skip_ids or ()):
+                continue
+            if any(value.get(key) != expected for key, expected in (filters or {}).items()):
+                continue
+            if len(events) >= limit:
                 incomplete = True
                 break
-            data = _segment_bytes(traces, name, compressed, size)
-            scanned_bytes += len(data)
-            lines = data.splitlines(keepends=True)
-            iterator = reversed(lines) if reverse else iter(lines)
-            for line in iterator:
-                if len(line) > MAX_EVENT_BYTES or not line.endswith(b"\n"):
-                    invalid += 1
-                    continue
-                try:
-                    value = json.loads(line)
-                except (UnicodeDecodeError, json.JSONDecodeError):
-                    invalid += 1
-                    continue
-                if (not isinstance(value, dict) or value.get("schema") != SCHEMA
-                        or not isinstance(value.get("event_id"), str)
-                        or value.get("event_type") not in EVENT_TYPES):
-                    invalid += 1
-                    continue
-                ident = value["event_id"]
-                if ident in seen or ident in (skip_ids or ()):
-                    continue
-                if any(value.get(key) != expected for key, expected in (filters or {}).items()):
-                    continue
-                if len(events) >= limit:
-                    incomplete = True
-                    break
-                seen.add(ident)
-                events.append(redact(value))
-            if incomplete:
-                break
+            seen.add(ident)
+            events.append(redact(value))
+        if incomplete:
+            break
     events.sort(key=lambda event: event.get("timestamp") or "")
     return {"events": events, "invalid_records": invalid, "scan_complete": not incomplete,
             "scanned_bytes": scanned_bytes}
@@ -820,13 +1008,17 @@ def _load_export_state(traces: _Directory) -> dict[str, Any]:
         return {"schema": EXPORT_SCHEMA, "destinations": {}}
     except json.JSONDecodeError:
         raise TraceError("export checkpoint is malformed; refusing a duplicate-prone retry") from None
+    return _validate_export_state(state)
+
+
+def _validate_export_state(state: Any) -> dict[str, Any]:
     if not isinstance(state, dict) or state.get("schema") != EXPORT_SCHEMA or not isinstance(state.get("destinations"), dict):
         raise TraceError("export checkpoint has an unsupported schema")
     for receipt in state["destinations"].values():
         if not isinstance(receipt, dict):
             raise TraceError("invalid export checkpoint")
         for key in ("confirmed_event_ids", "failed_event_ids", "unknown_event_ids"):
-            if not isinstance(receipt.get(key, []), list) or not all(isinstance(item, str) for item in receipt.get(key, [])):
+            if not isinstance(receipt.get(key), list) or not all(isinstance(item, str) for item in receipt[key]):
                 raise TraceError("invalid export checkpoint identifiers")
     return state
 
@@ -876,7 +1068,7 @@ def export(workspace: Path | str, *, destination_id: str | None = None,
         with _mutex(traces):
             _ensure_git_excluded(workspace)
             config = _config(state_dir, create=True)
-            if not config["enabled"] or not config["cloud"].get("enabled"):
+            if os.getenv("CT6_TRACE_DISABLED") == "1" or not config["enabled"] or not config["cloud"].get("enabled"):
                 return {"status": "disabled", "destinations": [], "export_invoked": False,
                         "submission_attempted": False, "local_data_preserved": True}
             destinations = config["cloud"].get("destinations", [])
@@ -893,34 +1085,45 @@ def export(workspace: Path | str, *, destination_id: str | None = None,
         results = []
         attempted = False
         submitted: bool | None = False
-        invalid = 0
-        for destination in destinations:
-            if destination.get("enabled", True) is not True:
-                results.append({"id": destination["id"], "status": "disabled"})
-                continue
+        invalid_by_journal: dict[str, int] = {}
+        if __package__:
+            from . import trace_delivery
+        else:
+            import trace_delivery
+
+        def deliver(destination: dict[str, Any], budget: int, queue=None, ticket=None):
+            nonlocal attempted, submitted
+            source = ticket["checkpoint"] if ticket is not None else checkpoint
             key = _destination_key(destination)
-            receipt = checkpoint["destinations"].setdefault(key, {
+
+            def save_checkpoint():
+                with _mutex(traces):
+                    if ticket is not None:
+                        trace_delivery.save(queue, ticket)
+                    else:
+                        _save_export_state(traces, checkpoint)
+
+            receipt = source["destinations"].setdefault(key, {
                 "id": destination["id"], "confirmed_event_ids": [],
                 "failed_event_ids": [], "unknown_event_ids": [],
             })
             confirmed = set(receipt["confirmed_event_ids"])
             unknown = set(receipt["unknown_event_ids"])
             prior_failed = set(receipt["failed_event_ids"])
-            scan = scan_events(workspace, limit=1000, max_scan_bytes=None,
-                               skip_ids=confirmed | (set() if retry_unknown else unknown)
-                               | (set() if retry_failed else prior_failed))
+            skip = confirmed | (set() if retry_unknown else unknown) | (set() if retry_failed else prior_failed)
+            scan = (trace_delivery.scan(traces, ticket, budget, skip) if ticket is not None
+                    else scan_events(workspace, limit=budget, max_scan_bytes=None, skip_ids=skip))
             pending = scan["events"]
-            invalid = max(invalid, scan["invalid_records"])
+            journal = ticket["archive"] if ticket else "live"
+            invalid_by_journal[journal] = max(invalid_by_journal.get(journal, 0), scan["invalid_records"])
             if not pending:
-                results.append({"id": destination["id"], "status": "no_pending_events",
-                                "unknown_event_count": len(unknown),
-                                "failed_event_count": len(prior_failed)})
-                continue
+                return {"id": destination["id"], "status": "no_pending_events",
+                        "invalid_records": scan["invalid_records"],
+                        "unknown_event_count": len(unknown), "failed_event_count": len(prior_failed)}, 0
             ids = {event["event_id"] for event in pending}
             receipt["unknown_event_ids"] = sorted(unknown | ids)
             receipt["last_attempt_at"] = _utc_now_iso()
-            with _mutex(traces):
-                _save_export_state(traces, checkpoint)
+            save_checkpoint()
             single = copy.deepcopy(config)
             single["cloud"]["destinations"] = [destination]
             attempted = True
@@ -961,10 +1164,59 @@ def export(workspace: Path | str, *, destination_id: str | None = None,
             result["failed_event_count"] = len(receipt["failed_event_ids"])
             result["unknown_event_count"] = len(receipt["unknown_event_ids"])
             receipt["last_result"] = result
-            with _mutex(traces):
-                _save_export_state(traces, checkpoint)
-            results.append(result)
-        return {"status": "review_results", "destinations": results,
+            save_checkpoint()
+            result["invalid_records"] = scan["invalid_records"]
+            return result, len(pending)
+
+        enabled = {_destination_key(item) for item in destinations if item.get("enabled", True) is True}
+        queued = trace_delivery.count(traces)
+        blocked = set()
+        unreadable = set()
+        for destination in destinations:
+            if destination.get("enabled", True) is not True:
+                results.append({"id": destination["id"], "status": "disabled"})
+                continue
+            key = _destination_key(destination)
+            # Reserve capacity for the live journal even if archived runs are
+            # backlogged. An old rejected event must never starve a newer run.
+            remaining = 1000
+            if queued:
+                for queue, ticket in trace_delivery.tickets(traces, unreadable):
+                    # Never redirect a removed checkout to a changed target.
+                    # For a scoped request only warn about the selected id.
+                    blocked.update(item for item in ticket["keys"] if item not in enabled
+                                   and (not destination_id or item.startswith(destination_id + ":")))
+                    if key not in ticket["keys"]:
+                        continue
+                    if remaining <= 500:
+                        results.append({"id": destination["id"], "status": "pending", "more_pending": True})
+                        break
+                    try:
+                        row, sent = deliver(destination, remaining - 500, queue, ticket)
+                    except trace_delivery.SnapshotError:
+                        results.append({"id": destination["id"], "status": "incomplete",
+                                        "archive": ticket["archive"], "error_code": "invalid_worktree_snapshot"})
+                        continue
+                    remaining -= sent
+                    row["archive"] = ticket["archive"]
+                    results.append(row)
+                    if not any(row.get(field) for field in ("unknown_event_count", "failed_event_count",
+                                                            "more_pending", "invalid_records")):
+                        with _mutex(traces):
+                            trace_delivery.finish(queue, ticket, key)
+            live, _ = deliver(destination, remaining)
+            results.append(live)
+        for row in results:
+            if row.get("invalid_records"):
+                row["status"] = "incomplete"
+        invalid = sum(invalid_by_journal.values())
+        unfinished = bool(invalid or not enabled or blocked or unreadable or any(
+            row.get("status") == "incomplete" or row.get("more_pending") or row.get("unknown_event_count") or row.get("failed_event_count")
+            for row in results))
+        return {"status": "incomplete" if unfinished else "review_results", "destinations": results,
+                "worktree_delivery_tickets": trace_delivery.count(traces),
+                "unavailable_worktree_destinations": len(blocked),
+                "invalid_worktree_tickets": len(unreadable),
                 "invalid_local_records": invalid, "export_invoked": attempted,
                 "submission_attempted": submitted,
                 "pending_batch_limit": 1000,
@@ -972,19 +1224,24 @@ def export(workspace: Path | str, *, destination_id: str | None = None,
 
 
 def status(workspace: Path | str) -> dict[str, Any]:
+    if __package__:
+        from . import trace_delivery
+    else:
+        import trace_delivery
     scan = scan_events(workspace, limit=1000, reverse=True)
     with contextlib.ExitStack() as stack:
         try:
             state, traces = stack.enter_context(_store(workspace))
         except FileNotFoundError:
-            stored_config = copy.deepcopy(DEFAULT_CONFIG)
+            stored_config = _project_policy(Path(workspace).resolve()) or copy.deepcopy(DEFAULT_CONFIG)
             with _Directory.root(workspace) as root:
                 if root._stat(".architect-team"):
                     with root.child(".architect-team") as state:
                         stored_config = _config(state)
             return {"schema": SCHEMA, "event_count": 0, "invalid_records": 0,
                     "active_segments": [], "archived_segments": [],
-                    "config": stored_config, "delivery": [], "event_count_is_exact": True}
+                    "config": stored_config, "delivery": [], "event_count_is_exact": True,
+                    "worktree_delivery_tickets": 0, "scan_complete": True}
         with _mutex(traces):
             export_state = _load_export_state(traces)
             try:
@@ -1005,6 +1262,7 @@ def status(workspace: Path | str) -> dict[str, Any]:
                     "scan_complete": scan["scan_complete"], "review_event_limit": 1000,
                     "archive_status": redact(archive_status),
                     "active_segments": _segments(traces), "archived_segments": sorted(archives),
+                    "worktree_delivery_tickets": trace_delivery.count(traces),
                     "config": _config(state), "delivery": [
                         {"id": receipt.get("id"), **{key.replace("_event_ids", "_count"): len(receipt.get(key, []))
                          for key in ("confirmed_event_ids", "failed_event_ids", "unknown_event_ids")}}
@@ -1034,8 +1292,15 @@ def _identifier(payload: dict[str, Any], *paths: str) -> str | None:
     return None
 
 
+_TEST_RUNNER = re.compile(
+    r"(?:^|[;&|]\s*)(?:\S+=\S+\s+)*(?:(?:\S*/)?python[\d.]*\s+-m\s+)?"
+    r"(?:(?:\S*/)?(?:pytest|py\.test|unittest|vitest|jest)|go\s+test|cargo\s+test|"
+    r"dotnet\s+test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test|(?:npx\s+)?playwright\s+test)(?:\s|$)"
+)
+
+
 def handle_event(payload: dict[str, Any], workspace: Path | str | None = None) -> dict[str, Any]:
-    """Record whitelisted harness metadata only; never inspect raw content."""
+    """Keep only event metadata and activity categories, never raw tool inputs."""
     if not isinstance(payload, dict):
         raise TraceError("hook input must be an object")
     name = payload.get("hook_event_name")
@@ -1045,6 +1310,18 @@ def handle_event(payload: dict[str, Any], workspace: Path | str | None = None) -
     for key in ("tool_name", "tool_use_id", "agent_type"):
         if isinstance(payload.get(key), str):
             metadata[key] = payload[key]
+    if name in {"PostToolUse", "PostToolUseFailure"}:
+        tool = payload.get("tool_name")
+        args = payload.get("tool_input")
+        if tool in ("AskUserQuestion", "request_user_input", "request_user_input_async"):
+            metadata["activity"] = "question"
+        elif tool in ("Bash", "Shell", "shell", "exec_command") and isinstance(args, dict):
+            command = args.get("command", args.get("cmd"))
+            if isinstance(command, str) and _TEST_RUNNER.search(command.strip()[:8192]):
+                metadata["activity"] = "test"
+                response = payload.get("tool_response")
+                if isinstance(response, dict) and type(response.get("exit_code")) is int:
+                    metadata["exit_code"] = response["exit_code"]
     agent = _identifier(payload, "agent_id", "subagent_id", "subagent.id", "teammate.name")
     agent = agent or os.environ.get("CT6_TRACE_AGENT_ID")
     metadata["agent_identity"] = "provided" if agent else "unknown"
@@ -1100,7 +1377,7 @@ def _read_stdin() -> str:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("record", "status", "tail", "archive", "export", "config", "hook"):
+    for command in ("record", "status", "tail", "archive", "export", "config", "hook", "audit"):
         sub = commands.add_parser(command)
         sub.add_argument("--workspace", default=None)
         if command == "record":
@@ -1113,6 +1390,12 @@ def build_parser() -> argparse.ArgumentParser:
                 sub.add_argument("--" + field)
             sub.add_argument("--ref", action="append", default=[])
             sub.add_argument("--related-event-id", action="append", default=[])
+            sub.add_argument("--exit-code", type=int)
+            sub.add_argument("--check-name")
+            sub.add_argument("--tool-use-id")
+            sub.add_argument("--child-agent-id")
+        elif command == "audit":
+            sub.add_argument("--run-id")
         elif command == "tail":
             sub.add_argument("--limit", type=int, default=25)
             sub.add_argument("--run-id")
@@ -1152,7 +1435,17 @@ def main(argv: list[str] | None = None) -> int:
                 fields.pop(key)
             fields["evidence_refs"] = fields.pop("ref")
             fields["related_event_ids"] = fields.pop("related_event_id")
+            extra = {key: fields.pop(key) for key in ("exit_code", "check_name", "tool_use_id", "child_agent_id")}
+            fields["metadata"] = {k: v for k, v in extra.items() if v is not None}
             result = record(workspace, **fields)
+        elif args.command == "audit":
+            try:
+                from hooks.trace_audit import reconcile
+            except ImportError:
+                from trace_audit import reconcile
+            result = reconcile(workspace, args.run_id)
+            print(json.dumps(result, sort_keys=True, ensure_ascii=True))
+            return 0 if result["complete"] else 1
         elif args.command == "status":
             result = status(workspace)
         elif args.command == "config":
@@ -1170,6 +1463,11 @@ def main(argv: list[str] | None = None) -> int:
             scan = scan_events(workspace, limit=args.limit, reverse=True, filters=filters)
             result = scan["events"]
         print(json.dumps(result, sort_keys=True, ensure_ascii=True))
+        if args.command == "export" and (
+            result.get("status") == "incomplete" or result.get("invalid_local_records")
+            or (args.destination and result.get("status") == "disabled")
+        ):
+            return 1
         if args.command == "export" and any(
             row.get("failed_count", 0) or row.get("unknown_count", 0) or row.get("unknown_event_count", 0)
             or row.get("failed_event_count", 0)
@@ -1177,6 +1475,12 @@ def main(argv: list[str] | None = None) -> int:
         ):
             return 1
         return 0
+    except TraceError as exc:
+        if args.command == "record":
+            print(f"decision_trace: {exc}", file=sys.stderr)
+        else:
+            _warning(exc)
+        return 2
     except Exception as exc:
         _warning(exc)
         return 2

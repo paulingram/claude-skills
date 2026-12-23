@@ -59,8 +59,7 @@ checkers' findings from P3 and where each was routed; the manifest path; and the
 manifest and the suite with the run's standard git behaviour unless `--no-commit`
 was passed, the commit authored as the checkout's RECORDED person per
 `common-pipeline-conventions` `## Git commit identity discipline (v3.67.0)` (the
-`git_identity.py git --` wrapper or the explicit `-c user.name= -c user.email=`
-pair -- never a default author). The manifest is a source the project homepage's Tests panel reads, so
+`git_identity.py git --` wrapper -- never a default author). The manifest is a source the project homepage's Tests panel reads, so
 the write ends with a rebuild (v4.0.0, best-effort, never blocking —
 `project-homepage` `## Rebuild moments`):
 
@@ -84,6 +83,12 @@ re-test, and acceptance in the decision trace.
 Before commit, push, merge, or final completion, run `$(command -v python3 || command -v python) "${CLAUDE_PLUGIN_ROOT}/hooks/pipeline-completion-audit.py" --check --final`.
 Missing, stale, or failing evidence blocks shipping. Any later artifact change
 or rebase requires refreshed review bindings and affected checks before shipping.
+
+Stage only reviewed files. Follow `git-commit-identity.md` for both
+`git_identity.py git -- commit -m "<message>"` and any authorized
+`git_identity.py git -- push -u origin <current-branch>`. The wrapper checks
+the isolated index and committed tree. On drift, stop and repeat the affected
+tests and independent review before publication.
 
 **Mark the run complete — the LAST state action of P9.** After the run's outputs
 have landed (the manifest written, the report emitted, and the commit + push done

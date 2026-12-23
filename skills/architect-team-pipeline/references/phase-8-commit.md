@@ -19,6 +19,12 @@ Before commit, push, merge, or final completion, run `$(command -v python3 || co
 Missing, stale, or failing evidence blocks shipping. Any later artifact change
 or rebase requires refreshed review bindings and affected checks before shipping.
 
+Stage only reviewed files. Follow `git-commit-identity.md` for both
+`git_identity.py git -- commit -m "<message>"` and any authorized
+`git_identity.py git -- push -u origin <current-branch>`. The wrapper checks
+the isolated index and committed tree. On drift, stop and repeat the affected
+tests and independent review before publication.
+
 ### Auto-commit and push at the end of a clean pass
 
 The invoking command (`/architect-team`) sets `AUTO_COMMIT` and `AUTO_PUSH` flags from `$ARGUMENTS` (defaults: both `true`; opt-out via `--no-commit` / `--no-push`). At the end of Phase 8, after the final-statement line is emitted, do this:
@@ -53,7 +59,7 @@ If `AUTO_COMMIT = true`:
    it does NOT change mid-run.
 
 4b. **Default-branch guard — decide the target branch BEFORE committing.** Run `git -C <repo-root> rev-parse --abbrev-ref HEAD`. If the current branch is `main` or `master` AND `--allow-push-to-default` was NOT passed: the pipeline does NOT commit unreviewed work straight onto a default branch. Create and check out a feature branch first — `git -C <repo-root> checkout -b architect-team/<change-name>` — so the commit (step 5) and push (steps 6-8) land there, and the final report tells the user the work is on `architect-team/<change-name>` awaiting their review + a PR. If the current branch is NOT a default branch, OR `--allow-push-to-default` was passed, commit on the current branch as-is.
-5. Commit AS THE RECORDED PERSON (`common-pipeline-conventions` `## Git commit identity discipline (v3.67.0)`; the identity was resolved, and on first use asked, at the front door into `<main-worktree>/.architect-team/git-identity.json`): `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/git_identity.py" --cwd <repo-root> git -- -C <repo-root> commit -m "<message>"` (the wrapper injects `-c user.name= -c user.email=` from the record and REFUSES when there is none), or the explicit pair `git -C <repo-root> -c user.name="<name>" -c user.email="<email>" commit -m "<message>"` read from `git_identity.py status --json`; never ambient git config alone, never a hardcoded author (`skills/common-pipeline-conventions/references/git-commit-identity.md`).
+5. Commit AS THE RECORDED PERSON (`common-pipeline-conventions` `## Git commit identity discipline (v3.67.0)`; the identity was resolved, and on first use asked, at the front door into `<main-worktree>/.architect-team/git-identity.json`): `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/git_identity.py" --cwd <repo-root> git -- -C <repo-root> commit -m "<message>"` (the wrapper injects `-c user.name= -c user.email=` from the record and REFUSES when there is none); never ambient git config alone, never a hardcoded author (`skills/common-pipeline-conventions/references/git-commit-identity.md`).
 5b. **Immediately after the commit succeeds**, the orchestrator emits a `git_commit` notification (best-effort; see `## Notifications`), passing `--commit` with the new commit SHA. It invokes the notifier from the target project's root and proceeds immediately:
 
    ```bash
@@ -65,7 +71,7 @@ If `AUTO_COMMIT = true`:
 If `AUTO_PUSH = true` (and the commit succeeded):
 
 6. `git -C <repo-root> rev-parse --abbrev-ref HEAD` to get the branch the commit landed on (the current branch, or the `architect-team/<change-name>` branch created by step 4b).
-7. `git -C <repo-root> push -u origin <that-branch>` — push it to its upstream (`-u` so a freshly-created feature branch gets its upstream set).
+7. `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/git_identity.py" --cwd <repo-root> git -- push -u origin <that-branch>` — push it to its upstream (`-u` so a freshly-created feature branch gets its upstream set).
 8. Capture the commit SHA and the push range (e.g., `abc1234..def5678`); add them to the final user-facing report. If the commit went to an `architect-team/<change-name>` feature branch (step 4b's default-branch guard), the report MUST tell the user the work is on that branch and recommend opening a PR — do NOT let unreviewed pipeline output sit silently on a default branch.
 
 If `AUTO_COMMIT = false`: skip steps 1-8 entirely. Mention in the final report that changes were left uncommitted at the user's request.

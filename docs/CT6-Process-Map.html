@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CT6 · Development process and skills</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#142e40;--muted:#425e6c;--line:#c9d7db;--paper:#fff;--green:#08675b;--mint:#e1f4ee;--rust:#913d25;--peach:#fff0e6}
+body{margin:0;background:#e9eff1;color:var(--ink);font:16px/1.42 system-ui,sans-serif}
+header,main{max-width:1184px;margin:auto}
+header{padding:24px 0 15px}header>div,.mast,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+nav,.tags{display:flex;gap:6px;flex-wrap:wrap}nav{margin-top:16px}
+button,a{font:inherit;cursor:pointer;color:inherit;text-decoration:none}
+button{border:1px solid #b6c7ce;padding:8px 13px;border-radius:6px;background:white;font-size:14px;font-weight:600}
+button[aria-current],button:hover{color:#fff;background:var(--ink)}
+a:hover,a:focus-visible{color:#8b3e08;text-decoration:underline}
+:focus-visible{outline:3px solid #cc6900;outline-offset:3px}
+section{display:none;background:white;border-top:5px solid var(--green);padding:25px 35px 22px;margin-bottom:24px;box-shadow:0 4px 18px #1936440a}
+section.active{display:block}
+.mast,small,.code,footer{font:600 12px/1.4 ui-monospace,monospace;letter-spacing:.06em;color:var(--green)}
+.mast,small,footer{text-transform:uppercase}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,4vw,37px);letter-spacing:-.04em;margin:10px 0 5px;line-height:1.14}h2{font-size:18px;line-height:1.24}h3{font-size:15px}p{font-size:14px;color:var(--muted)}.intro{font-size:16px;max-width:960px;margin-bottom:18px}
+.row{display:grid;grid-template-columns:1fr 42px 1.35fr 42px 1.18fr;align-items:stretch;margin:12px 0}
+.node,.box{border:1px solid var(--line);border-radius:8px;padding:12px 15px;background:#f6f9fa}
+.green{background:var(--mint);border-color:#a6d5c8}.navy{background:var(--ink);color:white;border-color:var(--ink)}.navy p,.navy small{color:#daeeee}
+.arrow{display:flex;align-items:center;justify-content:center;color:var(--green);font-size:26px}
+.node h2,.box h2{margin:4px 0}.box p{margin:4px 0 8px}
+.route{display:grid;grid-template-columns:23% 4% 24% 4% 1fr;align-items:center;gap:2px;border-top:1px solid var(--line);padding:8px 0;font-size:14px}
+.route strong{font-size:16px}.route .arrow{font-size:20px}.route .code{font-size:13px;letter-spacing:0}
+.route:last-child{border-bottom:1px solid var(--line)}
+.trace,.loop{padding:11px 15px;margin-top:13px;border-left:4px solid var(--green);background:var(--mint);font-size:14px}
+.loop{background:var(--peach);border-left-color:var(--rust);color:#76331d}
+.trace b,.loop b{margin-right:9px}
+footer{color:var(--muted);font-size:11px;border-top:1px solid var(--line);margin-top:17px;padding-top:12px;letter-spacing:.03em}
+.tags a,.tag{border-radius:4px;background:#e5eff3;color:#1d435d;padding:3px 7px;font:500 12px/1.42 ui-monospace,monospace;overflow-wrap:anywhere}
+.tags a:hover{background:#cfe3ec}
+.steps{list-style:none;padding:0;margin:7px 0 0}
+.steps li{display:grid;grid-template-columns:11% 42% 1fr;gap:18px;align-items:center;position:relative;padding:11px 0;border-top:1px solid var(--line);min-height:74px}
+.steps p{margin-top:3px}.steps li h2{font-size:17px}
+.phase{position:relative;z-index:1;text-align:center;background:var(--ink);padding:6px 4px;border-radius:5px;color:white;font:600 14px/1.2 ui-monospace,monospace}
+.steps li:not(:last-child)::after{content:"↓";font:700 21px/1 system-ui;color:var(--green);position:absolute;left:5.5%;bottom:-10px;transform:translateX(-50%);z-index:2;background:white}
+.hand{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 16px}
+.hand .code{letter-spacing:0;font-size:13px}.hand .tag{background:var(--mint);color:var(--green)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}
+.grid .box{background:white}
+.strip{display:grid;grid-template-columns:22% 1fr;align-items:center;padding:9px 0;gap:8px;border-top:1px solid var(--line)}
+.mark{font-size:20px;font-weight:750;letter-spacing:-.03em}
+@media screen and (max-width:1200px){body{padding:0 12px}}
+@media screen and (max-width:740px){
+header{padding:13px 0}.mark{font-size:17px}section{padding:16px}nav{gap:5px}button{padding:7px 10px;font-size:13px}
+.row,.grid,.strip{grid-template-columns:1fr}.row .arrow{transform:rotate(90deg);height:30px}
+.route{grid-template-columns:1fr 26px 1.4fr}.route .arrow:nth-child(4){display:none}.route p{grid-column:1/-1}
+.steps li{grid-template-columns:68px 1fr;gap:10px;padding:18px 0}.steps .tags{grid-column:1/-1}.steps li:not(:last-child)::after{left:34px}.phase{font-size:12px}
+.mast,footer{font-size:10px}.tags a{font-size:11px}.hand{align-items:flex-start;flex-direction:column}.code{overflow-wrap:anywhere}
+}
+@page{size:330mm 265mm;margin:0}
+@media print{
+header{display:none}body{background:white;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+main{max-width:none}section,section.active{display:flex;flex-direction:column;margin:0;padding:8mm 11mm 7mm;height:264mm;box-shadow:none;break-after:page}
+section:last-child{break-after:auto}footer{margin-top:auto}.steps li{min-height:93px}
+.route{min-height:62px}.row{margin:16px 0}h1{font-size:34px}.grid .box{padding:10px 12px}.strip{padding:10px 0}#library .grid{gap:9px;margin:6px 0 12px}#library .strip{padding:7px 0}#library .box h2{margin:0 0 3px}#library .box p{margin:0 0 5px}#library .tags a{padding:2px 6px}#library .trace,#library .loop{padding:9px 13px}
+}
+</style>
+<header><div><span class="mark">CT6 &nbsp; / &nbsp; Process map</span><button id="print">Print all pages</button></div>
+<nav aria-label="Choose a process"></nav></header>
+<main aria-live="polite"></main>
+<noscript>Enable JavaScript to explore the six pipelines, or use the accompanying PDF.</noscript>
+<script id="map" type="application/json">
+{
+  "routes": [
+    [
+      "Feature",
+      "architect-team",
+      "architect-team-pipeline",
+      "A request, a requirements folder, a design or an API contract",
+      "Reviewed implementation, test evidence and delivery report",
+      [
+        [
+          "−2 → −1",
+          "Classify and map",
+          "Identify intent, resolve ambiguity and map the existing application. Refine a rough proposal when needed.",
+          "proposal-refiner intake-and-mapping cartographer-team"
+        ],
+        [
+          "0 → 0c",
+          "Translate inputs",
+          "Normalize prose or specs. A visual can drive UI and API contracts. A backend or data component triggers its own discovery.",
+          "claude-design-import interactive-mockup-discovery visual-to-api-design api-design-from-frontend data-engineering-exploration"
+        ],
+        [
+          "1",
+          "Prove the plan covers the request",
+          "Reuse existing patterns, link every requirement to work and name the checks before implementation.",
+          "reuse-first-design coverage-mapping verification-planning mcp-output-contract-design"
+        ],
+        [
+          "2 → 3b",
+          "Build independently",
+          "Agree on interfaces. Split ownership, review each return and route newly discovered requirements to their owners.",
+          "contract-first-parallelism team-spawning-and-review-gates verified-agent-output"
+        ],
+        [
+          "4 → 6",
+          "Reconcile and exercise",
+          "Join layers and run applicable API, UI and visual checks. Verify data, editability and realistic interactions.",
+          "dev-api-integration-testing playwright-user-flows visual-verification-team editability-completeness interaction-completeness"
+        ],
+        [
+          "7 → 8",
+          "Review the integrated change",
+          "Independent master review checks the entire changed scope. Refresh documentation, report evidence and guard the configured Git action.",
+          "documentation-currency delivery-manifest closeout"
+        ]
+      ],
+      "Missing coverage returns to planning. An integration failure returns to the owning team, followed by re-test and another independent review."
+    ],
+    [
+      "Defect",
+      "bug-fix",
+      "bug-fix-pipeline",
+      "An existing behavior has broken, a reproduction or a confirmed UX failure",
+      "A reproduced failure, verified fix and regression evidence",
+      [
+        [
+          "B−1 → B0",
+          "Isolate the failure",
+          "Map the affected route, service and dependencies. Separate expected behavior from observed symptoms.",
+          "intake-and-mapping frontend-route-mapping endpoint-trace-mapping"
+        ],
+        [
+          "B1 → B2",
+          "Reproduce and diagnose",
+          "Reproduce before patching. Preserve the evidence and test competing explanations against the actual code path.",
+          "diagnostic-research-team root-cause-test-failures"
+        ],
+        [
+          "B3 → B4",
+          "Define the repair",
+          "Write the OpenSpec proposal. Find the same defect pattern elsewhere and bound what the fix must preserve.",
+          "reuse-first-design coverage-mapping verification-planning"
+        ],
+        [
+          "B5",
+          "Implement and review",
+          "Change the smallest appropriate surface. Obtain independent review and prepare the development environment for replay.",
+          "team-spawning-and-review-gates verified-agent-output"
+        ],
+        [
+          "B6 → B6b",
+          "Replay and challenge",
+          "Replay the failing case in development. Check related behavior and whether the result makes sense to a user.",
+          "dev-api-integration-testing playwright-user-flows interaction-completeness"
+        ],
+        [
+          "B7 → B8",
+          "Archive and ship",
+          "Retain the reproduction and regression evidence. Report the resolution and verify the reviewed Git tree before release.",
+          "documentation-currency closeout"
+        ]
+      ],
+      "A failed replay returns to diagnosis. A wider defect returns to the generalization audit before another fix is accepted."
+    ],
+    [
+      "Data engineering",
+      "data-eng",
+      "data-eng-pipeline",
+      "A pipeline, warehouse, data model or materialization objective",
+      "Validated transformations, lineage, refreshed catalog and closeout",
+      [
+        [
+          "D−1",
+          "Start with the catalog",
+          "Reuse current maps. Identify the runtime, platform-specific skills, source systems and gaps in available evidence.",
+          "intake-and-mapping data-dictionary data-lineage-mapping warehouse-sql-mining"
+        ],
+        [
+          "D0 · 1–3",
+          "Understand the domain",
+          "Research terminology, draft the conceptual model and choose a service design consistent with the target platform.",
+          "data-engineering-exploration domain-research-team phenotypes"
+        ],
+        [
+          "D0 · 4–7",
+          "Set the operating constraints",
+          "Estimate volume and velocity. Define security, transformation checks, lineage and observability. Author the OpenSpec change.",
+          "data-annotations data-lineage-mapping verification-planning"
+        ],
+        [
+          "D1",
+          "Validate the plan",
+          "Map every objective. For a speed target, define baseline, workload, metric, threshold and correctness controls before optimizing.",
+          "coverage-mapping reuse-first-design"
+        ],
+        [
+          "D2 → D6",
+          "Reuse the feature stages",
+          "Build and independently review transformations. Reconcile results and verify key sets, duplicates, null behavior and applicable cost limits.",
+          "team-spawning-and-review-gates verified-agent-output expensive-verification-debugging"
+        ],
+        [
+          "D7 → D8",
+          "Refresh and close",
+          "Update the catalog from the delivered schema. Check the combined result, preserve evidence and use the configured shipment path.",
+          "data-dictionary documentation-currency delivery-manifest closeout"
+        ]
+      ],
+      "A faster transformation with changed answers fails review. Restore correctness, rerun comparable measurements and resubmit the affected scope."
+    ],
+    [
+      "Small change",
+      "mini",
+      "mini-architect-team-pipeline",
+      "An explicitly requested, tightly bounded change with a narrow verification surface",
+      "A small reviewed change or an escalation to the full pipeline",
+      [
+        [
+          "M0 → M1",
+          "Bound the work",
+          "Verify that the scope fits. Reuse maps or refresh stale information before selecting a design.",
+          "intake-and-mapping cartographer-team"
+        ],
+        [
+          "M2 → M3",
+          "Prepare five artifacts",
+          "Draft the compact OpenSpec bundle and self-check its coverage. The architect’s planning pass does not approve implementation.",
+          "reuse-first-design coverage-mapping verification-planning"
+        ],
+        [
+          "M4",
+          "Implement and cross-review",
+          "Split backend and frontend when applicable. Review each other’s changes and obtain an independent checker for single-author work.",
+          "contract-first-parallelism team-spawning-and-review-gates"
+        ],
+        [
+          "M5",
+          "Run narrow QA",
+          "Execute relevant unit, integration and targeted browser tests. Record failures and correction evidence.",
+          "dev-api-integration-testing playwright-user-flows root-cause-test-failures"
+        ],
+        [
+          "M6",
+          "Choose the QA outcome",
+          "Green enters M7. Red with evidence enters M8. An environment failure halts the run and is reported without counting a retry.",
+          "verified-agent-output"
+        ],
+        [
+          "M7 or M8",
+          "Integrate or re-evaluate",
+          "M7 runs the full suite and checks documentation and the reviewed Git tree. M8 reopens the plan and escalates recurring failures to Feature.",
+          "documentation-currency closeout architect-team-pipeline"
+        ]
+      ],
+      "Red with evidence returns to the architect. A passing run follows M7 only. The smaller scope still requires independent review."
+    ],
+    [
+      "UX test",
+      "ux-test",
+      "ux-test-builder",
+      "A scenario, persona, user journey or site exploration goal",
+      "A report of observed journeys, disagreements and confirmed defects",
+      [
+        [
+          "U0 → U1",
+          "Map the experience",
+          "Identify the product, roles, routes and prerequisites. Reuse an up-to-date map of the reachable UI.",
+          "intake-and-mapping frontend-route-mapping interaction-intuition"
+        ],
+        [
+          "U2 → U3",
+          "Expand the journey",
+          "Draft literal steps first. Explore variations, alternative paths and missing interactions independently.",
+          "interaction-completeness dynamic-value-discovery"
+        ],
+        [
+          "U4",
+          "Distill the cases",
+          "Consolidate overlapping flows, establish expected behavior and preserve distinct coverage.",
+          "coverage-mapping verification-planning"
+        ],
+        [
+          "U5 → U6",
+          "Author and run",
+          "Build Playwright tests for the selected flows. Execute at the chosen review tier, retaining outcome evidence.",
+          "playwright-user-flows test-run-monitor email-testing"
+        ],
+        [
+          "U7",
+          "Resolve disagreements",
+          "Compare observations, reproduce discrepancies and distinguish an application defect from a faulty test.",
+          "root-cause-test-failures diagnostic-research-team"
+        ],
+        [
+          "U8 → U9",
+          "Route confirmed problems",
+          "Send confirmed product failures to the defect pipeline under the selected routing policy. Summarize findings and unverified flows.",
+          "bug-fix-pipeline verified-agent-output"
+        ]
+      ],
+      "Disagreement returns to evidence collection. A confirmed application bug enters B−1 with reproduction evidence. Reporting alone never implies a fix shipped."
+    ],
+    [
+      "Test suite",
+      "playwright-suite",
+      "playwright-suite-builder",
+      "An existing application or end-to-end test directory that needs durable coverage",
+      "A persona-grouped suite and manifest with environment safety labels",
+      [
+        [
+          "P0 → P1",
+          "Locate and inventory",
+          "Resolve target and test root. Inventory existing tests and the product surfaces they exercise.",
+          "frontend-route-mapping endpoint-trace-mapping"
+        ],
+        [
+          "P2 → P3",
+          "Check the existing suite",
+          "Refresh stale interaction knowledge before judging existing tests. Review expected outcomes and useful assertions.",
+          "intuition-map-lifecycle interaction-intuition verified-agent-output"
+        ],
+        [
+          "P4",
+          "Identify gaps",
+          "Compare important persona journeys with existing coverage. Preserve useful tests and plan missing scenarios.",
+          "coverage-mapping verification-planning"
+        ],
+        [
+          "P5 → P6",
+          "Fill and register",
+          "Author missing flows. Register debug journeys and preserve useful failure evidence for repeatable investigations.",
+          "playwright-user-flows dynamic-value-discovery root-cause-test-failures"
+        ],
+        [
+          "P7 → P8",
+          "Group and classify",
+          "Organize tests by persona. Determine which tests are safe in development and which are eligible for production.",
+          "test-prod-safety-classifier"
+        ],
+        [
+          "P9",
+          "Write the manifest",
+          "Publish the local suite registry and report coverage. Treat a safety classification and an actual test execution as separate facts.",
+          "documentation-currency"
+        ]
+      ],
+      "A risky flow stays out of production execution. New gaps return to authoring. Execution failures are diagnosed before a passing result is reported."
+    ]
+  ],
+  "support": [
+    [
+      "Intake and context",
+      "Load the shared rules and project constraints. Recall earlier evidence where available.",
+      "common-pipeline-conventions ct6-agent-core project-principles mempalace-integration"
+    ],
+    [
+      "Design and reuse",
+      "Apply or absorb reusable patterns only when the project warrants it.",
+      "phenotypes phenotype-absorption structure-optimization"
+    ],
+    [
+      "Visual fidelity",
+      "Compare UI evidence with the supplied design, then reconcile differences.",
+      "design-fidelity-mapping visual-verification-team visual-fidelity-reconciliation"
+    ],
+    [
+      "Verification",
+      "Monitor real checks. Investigate a failure before repeating expensive work.",
+      "verified-agent-output test-run-monitor expensive-verification-debugging"
+    ],
+    [
+      "Instructions and delivery",
+      "Keep project instructions efficient. Update documentation and publish only when configured.",
+      "claude-md-efficiency token-compression readme-styling project-homepage page-publishing"
+    ],
+    [
+      "Support and closeout",
+      "Reconcile outputs, close work and record support incidents with consent.",
+      "delivery-manifest closeout helpdesk"
+    ]
+  ],
+  "utilities": [
+    [
+      "Prepare",
+      "architect-team-setup principles refine-prompt knowledge-install librarian-install mempalace-install memory"
+    ],
+    [
+      "Inspect and direct",
+      "status discipline-status inject monitor-tests mini-review-sweep unlock"
+    ],
+    [
+      "Design and test",
+      "visual-to-api visual-qa editability-audit classify-test-prod-safety optimize-structure absorb-phenotype"
+    ],
+    [
+      "Deliver and support",
+      "closeout cleanup-worktrees home publish logit"
+    ]
+  ]
+}
+</script>
+<script>
+"use strict";
+const {routes,support,utilities}=JSON.parse(document.getElementById("map").textContent);
+const repo="https://github.com/paulingram/claude-skills/blob/main/";
+const link=(path,label)=>'<a target="_blank" rel="noopener" href="'+repo+path+'">'+label+'</a>';
+const tags=(names,kind="skills")=>'<div class="tags">'+names.split(" ").map(name=>link(kind+"/"+name+(kind==="skills"?"/SKILL.md":".md"),name)).join("")+'</div>';
+const box=(title,body,kind="")=>'<div class="box '+kind+'"><h2>'+title+'</h2>'+body+'</div>';
+const note=(type,head,text)=>'<div class="'+type+'"><b>'+head+'</b>'+text+'</div>';
+const flow=(...items)=>'<div class="row">'+items.join('<span class="arrow" aria-hidden="true">→</span>')+'</div>';
+const strip=(label,body)=>'<div class="strip"><h3>'+label+'</h3>'+body+'</div>';
+const pages=[];
+function page(id,name,kicker,title,intro,body){
+  const n=String(pages.length+1).padStart(2,"0");
+  const section=document.createElement("section");
+  section.id=id;
+  section.innerHTML='<div class="mast"><span>Claude Team Six &nbsp; / &nbsp; '+kicker+'</span><span>CT6 &nbsp; 4.2</span></div><h1>'+title+'</h1><p class="intro">'+intro+'</p>'+body+
+    '<footer><span>CT6 &nbsp; / &nbsp; Factory process &nbsp; · &nbsp; '+name+'</span><span>'+n+' &nbsp; / &nbsp; 09</span></footer>';
+  document.querySelector("main").append(section);
+  const btn=document.createElement("button");
+  btn.textContent=name;
+  btn.onclick=()=>location.hash=id;
+  document.querySelector("nav").append(btn);
+  pages.push({id,section,btn});
+}
+const inputs=["New capability or design","Broken behavior","Warehouse or pipeline","Bounded change","User journey","Test directory or app"];
+const direction=["Map → plan → build → integrate → master review","Reproduce → diagnose → repair → replay","Explore → validate → build → refresh catalog","Scope → cross-review → QA → integrate or escalate","Draft → explore → execute → route defects","Inventory → fill gaps → classify → register"];
+page("overview","Overview","01   /   Routing","How work moves through the factory",
+"Choose the request that matches the work. The first three routes support automatic triage. The last three have dedicated entry commands.",
+flow(box("Input","<p>Prose, specs, designs, bug reports, data goals or a test target</p>"),
+     box("Route the request","<p>Honor explicit commands. Otherwise classify intent and ask about unresolved scope.</p>","navy"),
+     box("Bind the requirements","<p>Identify platform, current skills, objectives and evidence needed for acceptance.</p>","green"))+
+routes.map(([name,cmd],i)=>'<a class="route" href="#'+cmd+'"><strong>'+inputs[i]+'</strong><span class="arrow">→</span><span class="code">'+cmd+'</span><span class="arrow">→</span><p>'+direction[i]+'</p></a>').join("")+
+note("loop","Mixed request ↺","Split defect and feature work once. Run independent scopes in parallel. If files overlap, repair the defect first, then build the feature and integrate both results.")+
+flow(box("Lead and workers","<p>Return a result with owned scope and evidence.</p>"),box("Independent review","<p>Check correctness, platform fit and measured tradeoffs. Send defects back to their owners.</p>","navy"),box("Release or report","<p>Verify the reviewed tree for code changes. A test report can finish without shipping code.</p>","green"))+
+note("trace","Throughout the run","Capture decisions, questions, answers, handoffs, reviews and tests locally. Explicitly configured destinations can receive redacted events."));
+for(const [i,[name,cmd,skill,input,output,stages,loop]] of routes.entries()){
+ const claude=cmd==="architect-team"?"/architect-team":"/architect-team:"+cmd;
+ page(cmd,name,"Pipeline 0"+(i+1)+"   /   "+name,name,input+".",
+ '<div class="hand"><small>Claude</small><span class="code">'+link("commands/"+cmd+".md",claude)+'</span><small>Codex</small><span class="code">$architect-team:ct6-'+cmd+'</span><span class="tag">'+link("skills/"+skill+"/SKILL.md",skill)+'</span></div>'+
+ '<ol class="steps">'+stages.map(([phase,title,body,names])=>'<li><span class="phase">'+phase+'</span><div><h2>'+title+'</h2><p>'+body+'</p></div>'+tags(names)+'</li>').join("")+'</ol>'+
+ note("loop","Correction path ↺",loop)+note("trace","Output →",output+".")+
+ '<p style="margin-top:12px">Phase IDs follow the source. Linked skills show the relevant tools for each step. Use conditional skills only when their inputs apply.</p>');
+}
+page("controls","Controls","Technical review   /   All routes","What earns acceptance",
+"Every producer, including the lead, needs a different checker. The lead remains responsible for reconciling returns and the full integrated change.",
+flow(box("01 · Bind the task","<p>Record objectives, task owners, target versions and applicable supplied skills. Capture the baseline.</p>"),
+box("02 · Verify the platform","<p>Read the specific guidance and references. Check current authoritative sources against the deployed runtime. Retain per-actor receipts.</p>","green"),
+box("03 · Implement","<p>Agree on contracts and tests. Each worker returns artifacts, checks and limitations to its parent.</p>"))+
+strip("Bauplan","<p>Start with supplied Bauplan guidance. Verify the applicable model, execution and materialization rules before choosing a data path.</p>")+
+strip("Snowflake","<p>Check supported operations and execution location. Inspect query behavior, privileges, data movement and compute cost.</p>")+
+strip("Linux","<p>Broader implementation choices remain available. Verify the actual OS, dependencies, privileges, resource limits and rollback.</p>")+
+flow(box("04 · Review each result","<p>Inspect scope, edge cases, safety, readability, tests and platform fit. Reconcile all reviewer verdicts.</p>","navy"),
+box("05 · Evaluate tradeoffs","<p>A required speedup needs matched workload, baseline, candidate, correct direction and equivalent results. A quality regression blocks approval.</p>","navy"),
+box("06 · Review the whole","<p>Recheck all changed paths and evidence independently, including lead work. Record parent decisions and final acceptance.</p>","navy"))+
+note("loop","Any finding ↺","Return specific findings to the producer → correct or withdraw the change → repeat affected tests and reviews → record a new verdict. Preserve earlier failures.")+
+flow(box("Decision history","<p>Link the reason for asking to the response and its impact. Link each assignment, result, review and disposition.</p>"),
+box("Local archive","<p>Rotate and compress JSONL outside Git. Preserve worktree evidence and retry state. Audit completeness before final delivery.</p>","green"),
+box("Optional export","<p>Explicit AWS, Azure or GCP destinations only. Track confirmed, uncertain and failed deliveries separately.</p>"))+
+note("trace","Code delivery →","Check the staged tree, paths, modes and deletions against reviewed content. Verify the created commit. Pin publication to the verified object. Honor the configured release limits."));
+page("library","Shared skills","Reference   /   Optional tools","How the supporting skills connect",
+"The six pipelines share 60 source skills. Each pipeline page shows the skills relevant to its phases. These supporting skills also serve standalone and cross-pipeline work.",
+'<div class="grid">'+support.map(([title,body,names])=>box(title,"<p>"+body+"</p>"+tags(names))).join("")+'</div>'+
+'<h2 style="margin:4px 0 10px">Additional commands by purpose</h2>'+
+utilities.map(([label,names])=>strip(label,tags(names,"commands"))).join("")+
+note("trace","Codex packaging","60 source skills + 30 command entry points + 8 OpenSpec adapters = 98 discoverable skills. The 39 agent profiles are separate. Platform-specific skills such as Bauplan are supplied externally.")+
+note("loop","OpenSpec cycle ↺","Explore → propose → apply → archive. The Codex build carries both the four OpenSpec skills and the four corresponding opsx commands. Reopen affected planning when scope changes."));
+function select(){
+ const picked=pages.find(p=>"#"+p.id===location.hash)||pages[0];
+ for (const p of pages){
+   p.section.classList.toggle("active",p===picked);
+   if(p===picked)p.btn.setAttribute("aria-current","page");
+   else p.btn.removeAttribute("aria-current");
+ }
+ window.scrollTo(0,0);
+}
+document.getElementById("print").onclick=()=>window.print();
+window.addEventListener("hashchange",select);
+select();
+</script>
+</html>

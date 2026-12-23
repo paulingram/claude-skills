@@ -116,21 +116,34 @@ def declare(workspace: Path, kind: str, promise: str, reviewers: int,
     return gid, True
 
 
+def _verdict_views(result: dict, record: dict) -> list[Any]:
+    """Every serialized copy of the final judgments. Earlier rounds may fail."""
+    views = []
+    for source in (result, record):
+        if "verdicts" in source:
+            views.append(source["verdicts"])
+        rounds = source.get("history")
+        if isinstance(rounds, list) and rounds and isinstance(rounds[-1], dict) and "verdicts" in rounds[-1]:
+            views.append(rounds[-1]["verdicts"])
+    return views
+
+
 def _has_engineering_review(result: Any) -> bool:
     if not isinstance(result, dict):
         return False
     rec = result.get("record") if isinstance(result.get("record"), dict) else {}
     if "engineering_review_contract" in result or "engineering_review_contract" in rec:
         return True
-    verdicts = result.get("verdicts", rec.get("verdicts"))
-    return isinstance(verdicts, list) and any(
-        isinstance(verdict, dict) and "engineering_review" in verdict for verdict in verdicts
+    return any(
+        isinstance(verdict, dict) and "engineering_review" in verdict
+        for view in _verdict_views(result, rec) if isinstance(view, list) for verdict in view
     )
 
 
 def evaluate(result: Dict[str, Any], expected_reviewers: Optional[int] = None, *,
              workspace: Path | str | None = None, engineering_required: bool = False,
              expected_producer: str | None = None,
+             declaration: dict | None = None,
              required_artifacts: list[str] | None = None) -> Tuple[bool, List[str]]:
     """Decide whether a workflow result proves convergence. Returns
     (converged, reasons). Every reason names the exact rule that failed."""
@@ -138,7 +151,21 @@ def evaluate(result: Dict[str, Any], expected_reviewers: Optional[int] = None, *
     if not isinstance(result, dict):
         return False, ["result is not a JSON object"]
     rec = result.get("record") if isinstance(result.get("record"), dict) else {}
+    if "record" in result and not isinstance(result["record"], dict):
+        reasons.append("record must be an object")
+    engineering_required = engineering_required or _has_engineering_review(result)
+    # Never let precedence between two serialized copies hide a rejection.
+    # Compare serialized values so JSON booleans cannot equal integer counts.
+    for key in ("converged", "history", "reviewers", "rounds", "kind", "promise"):
+        if key in result and key in rec and json.dumps(result[key], sort_keys=True) != json.dumps(rec[key], sort_keys=True):
+            reasons.append(f"contradictory {key} in result and record")
     for candidate in (result, rec):
+        if "schema" in candidate and candidate["schema"] != SCHEMA:
+            reasons.append("unsupported workflow record schema")
+        if engineering_required and declaration:
+            for key in ("kind", "promise"):
+                if key in candidate and key in declaration and candidate[key] != declaration[key]:
+                    reasons.append(f"workflow {key} differs from declared gate")
         if "engineering_review_contract" in candidate:
             engineering_required = True
             if type(candidate["engineering_review_contract"]) is not int or candidate["engineering_review_contract"] != 1:
@@ -147,7 +174,9 @@ def evaluate(result: Dict[str, Any], expected_reviewers: Optional[int] = None, *
     if converged is not True:
         reasons.append("converged is not true")
     history = result.get("history") if isinstance(result.get("history"), list) else rec.get("history")
-    reviewers = rec.get("reviewers", expected_reviewers)
+    reviewers = rec.get("reviewers", result.get("reviewers", expected_reviewers))
+    if ("reviewers" in rec or "reviewers" in result) and type(reviewers) is not int:
+        reasons.append("workflow reviewers must be an integer")
     if expected_reviewers is not None and reviewers not in (None, expected_reviewers):
         reasons.append(f"record names {reviewers} reviewers, the gate was declared with {expected_reviewers}")
     n = expected_reviewers if expected_reviewers is not None else reviewers
@@ -157,6 +186,15 @@ def evaluate(result: Dict[str, Any], expected_reviewers: Optional[int] = None, *
         reasons.append("history is empty: no reviewer round was recorded")
     else:
         last = history[-1] if isinstance(history[-1], dict) else {}
+        rounds = result.get("rounds", rec.get("rounds", len(history)))
+        if type(rounds) is not int or rounds != len(history):
+            reasons.append("workflow rounds differ from recorded history")
+        if any(not isinstance(item, dict) or ("round" in item and
+               (type(item["round"]) is not int or item["round"] != i))
+               for i, item in enumerate(history, start=1)):
+            reasons.append("workflow history has invalid round numbering")
+        if last.get("feedback") or "fix_result" in last:
+            reasons.append("final round contains feedback or a fix requiring another review")
         ok = last.get("ok")
         returned = last.get("reviewers_returned")
         if n is None:
@@ -170,8 +208,18 @@ def evaluate(result: Dict[str, Any], expected_reviewers: Optional[int] = None, *
                 reasons.append("final round still contains deficiencies")
     # A counted green is not evidence that an independent reviewer inspected
     # the objectives, engineering floor and platform execution model.
-    verdicts = result.get("verdicts", rec.get("verdicts"))
-    if engineering_required or _has_engineering_review(result):
+    views = _verdict_views(result, rec)
+    verdicts = views[0] if views else None
+    if views:
+        canonical = json.dumps(verdicts, sort_keys=True)
+        if any(json.dumps(view, sort_keys=True) != canonical for view in views[1:]):
+            reasons.append("contradictory final verdicts in result, record or history")
+        if not isinstance(verdicts, list) or len(verdicts) != n:
+            reasons.append("each final reviewer must return one verdict")
+        elif any(not isinstance(v, dict) or v.get("status") != "ok" or v.get("deficiencies") != []
+                 for v in verdicts):
+            reasons.append("individual final verdicts contradict approval")
+    if engineering_required:
         if not isinstance(verdicts, list) or len(verdicts) != n:
             reasons.append("engineering review requires one individual final verdict per reviewer")
         else:
@@ -189,9 +237,9 @@ def evaluate(result: Dict[str, Any], expected_reviewers: Optional[int] = None, *
                 ))
                 who = review.get("reviewer") if isinstance(review, dict) else None
                 if isinstance(who, str) and who.strip():
-                    if who.strip() in identities:
+                    if who.strip().casefold() in identities:
                         reasons.append(f"duplicate independent reviewer identity {who!r}")
-                    identities.add(who.strip())
+                    identities.add(who.strip().casefold())
     return (not reasons), reasons
 
 
@@ -247,7 +295,18 @@ def _trace_review_rounds(workspace: Path, kind: str, result: Any, record_path: P
             trace_verdict(verdict, f"Convergence reviewer {reviewer_index} returned a final verdict")
 
 
-def _master_review_scope(workspace: Path) -> tuple[list[str], list[str]]:
+def first_review(result: Any) -> dict | None:
+    """Check staged bytes once. evaluate checks every review against the same files."""
+    if not isinstance(result, dict):
+        return None
+    rec = result.get("record") if isinstance(result.get("record"), dict) else {}
+    for view in _verdict_views(result, rec):
+        if isinstance(view, list) and view and isinstance(view[0], dict):
+            return view[0].get("engineering_review")
+    return None
+
+
+def _master_review_scope(workspace: Path, result: dict) -> tuple[list[str], list[str]]:
     """Use the Stop audit's authoritative integrated scope, never reviewer claims."""
     try:
         source = _ROOT / "hooks" / "pipeline-completion-audit.py"
@@ -256,7 +315,7 @@ def _master_review_scope(workspace: Path) -> tuple[list[str], list[str]]:
             return [], ["cannot load the integrated master review scope"]
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        return module._master_changed_artifacts(workspace / ".architect-team")
+        return module._master_changed_artifacts(workspace / ".architect-team", first_review(result))
     except Exception as exc:
         return [], [f"cannot establish integrated master review scope ({type(exc).__name__}: {exc})"]
 
@@ -291,11 +350,11 @@ def record(workspace: Path, kind: str, result: Dict[str, Any]) -> Dict[str, Any]
         policy_gaps.append("master engineering review requires the lead session identity")
     required_artifacts = None
     if master_required:
-        required_artifacts, scope_gaps = _master_review_scope(workspace)
+        required_artifacts, scope_gaps = _master_review_scope(workspace, result)
         policy_gaps.extend(scope_gaps)
     converged, reasons = evaluate(
         result, expected if isinstance(expected, int) else None,
-        workspace=workspace, engineering_required=required,
+        workspace=workspace, engineering_required=required, declaration=entry,
         expected_producer=producer if isinstance(producer, str) and producer.strip() else None,
         required_artifacts=required_artifacts,
     )

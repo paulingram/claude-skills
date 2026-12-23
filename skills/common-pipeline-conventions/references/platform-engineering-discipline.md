@@ -3,6 +3,7 @@
 ## Contents
 
 - Establish the platform before choosing a solution
+- Bind intake and load supplied skills
 - Use current guidance for the actual runtime
 - Preserve the engineering quality floor
 - Carry the contract through every delegation
@@ -48,6 +49,69 @@ record `unavailable` and obtain official, version-appropriate guidance. Reserve
 The absence of an optional plugin does not turn a managed platform into a Linux
 server. Continue independent work while a material unresolved platform question
 remains unverified; do not silently substitute an incompatible design.
+
+## Bind intake and load supplied skills
+
+The lead engages the run, then records the user's acceptance criteria in
+`.architect-team/intake-state.json` under `engineering_objectives`. Preserve the
+other intake fields. Give each criterion a stable `id`. For a multi-platform
+change split the criteria by execution surface and include an integration check.
+Assign `task_ids` for worker checks. The master reviews every criterion.
+
+```json
+{
+  "engineering_objectives": [
+    {
+      "id": "DATA-1",
+      "criterion": "Publish equivalent model results in half the elapsed time",
+      "task_ids": ["T-1"],
+      "platform": "Bauplan",
+      "skill_sources": [".agents/skills/bauplan/SKILL.md"],
+      "min_speedup": 2
+    }
+  ]
+}
+```
+
+Use `platform` and, for a pinned version, `runtime_version`. Put **all**
+applicable skill paths in `skill_sources`, including non-obvious aliases and
+project requirements. Set `min_speedup` to the required factor for a ratio
+target or `requires_measurement: true` for another measured goal. Omit
+performance fields for ordinary work. Use actual project values in place
+of the illustrations here.
+
+The local catalog covers `.agents/skills`, `.claude/skills`, `.codex/skills`,
+`skills` and relative `SKILL.md` paths explicitly named in the project's
+`AGENTS.md` or `CLAUDE.md`. Before engagement, expose external skill directories
+through `CT6_PLATFORM_SKILL_ROOTS` as an OS path list of absolute directories.
+Each directory holds a `SKILL.md` or immediate child skill directories.
+Use `status` to inspect the snapshot. Resolve missing sources before design.
+An unavailable host-only source cannot be certified with a made-up receipt.
+
+```bash
+PYTHON=$(command -v python3 || command -v python)
+EVIDENCE="${CLAUDE_PLUGIN_ROOT}/hooks/platform_evidence.py"
+"$PYTHON" "$EVIDENCE" status --workspace .
+"$PYTHON" "$EVIDENCE" bind --workspace .
+"$PYTHON" "$EVIDENCE" read --workspace . --source .agents/skills/bauplan/SKILL.md --agent-id worker-1
+```
+
+Before dispatch the lead binds the criteria, shares the returned `revision`,
+and loads applicable skills. Each producer and independent reviewer invokes
+the skill through its host and runs `read` with **its own** ID before doing
+the work. Use the exact catalog `source`. The tool prints the file and a
+receipt path. To load and bind relevant guidance in the same receipt, append
+`--reference references/remote.md` to `read` once per supporting Markdown or
+text file. List the relative names in the review skill's `references` array.
+Always follow the host's documented loader for other resources. Reuse a receipt
+only for that actor, revision and identical bytes. The receipts work even
+when decision tracing is disabled.
+
+When instructions, sources or objectives change, rerun `bind --reason "…"`
+with the actual decision. It retains the earlier binding and issues a fresh
+revision. Update briefs, reread guidance and repeat affected checks and reviews
+before claiming acceptance. A receipt establishes file access. The reviewer
+must still inspect whether the implementation follows the skill.
 
 ## Use current guidance for the actual runtime
 

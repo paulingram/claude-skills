@@ -719,9 +719,10 @@ def test_fresh_engagement_does_not_inherit_completed_previous_run(tmp_path):
                 "started_at": "2026-01-01T00:00:00Z"}
     for name in ("active-run.json", "intake-state.json"):
         (state / name).write_text(json.dumps(previous), encoding="utf-8")
-    run_continuity.engage_marker(tmp_path, "architect-team-pipeline", "new-session")
+    marker = run_continuity.engage_marker(tmp_path, "architect-team-pipeline", "new-session")
     recorded = event(tmp_path)
-    assert recorded["session_id"] == "new-session" and recorded["run_id"] is None
+    assert recorded["session_id"] == "new-session"
+    assert marker["run_id"] and recorded["run_id"] == marker["run_id"] != "old-run"
 
 
 @pytest.mark.parametrize("intake", [

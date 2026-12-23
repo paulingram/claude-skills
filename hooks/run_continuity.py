@@ -16,7 +16,7 @@ The marker: ``<workspace>/.architect-team/active-run.json``
       "session_id": "...",                        # session that engaged it
       "started_at": "<ISO 8601>",
       "updated_at": "<ISO 8601>",
-      "run_id": null | "...",                     # orchestrator fills via --set
+      "run_id": "...",                            # allocated at engagement
       "slug": null | "...",
       "phase": null | "...",
       "completed_at": null | "<ISO 8601>",
@@ -68,6 +68,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -75,9 +76,13 @@ from typing import Any
 # the single source of truth for _utc_now_iso / load_json — no local fallback
 # definitions, per the test_shared_util single-definition pins) ---------------
 try:  # package shape (repo root on sys.path)
+    from hooks.shipping import capture_prior_work
+    from hooks.platform_evidence import inventory as _platform_inventory
     from hooks.shared_util import _utc_now_iso, load_json as _shared_load_json
     from hooks.review_evidence_schema import ENGINEERING_REVIEW_CONTRACT, engineering_contract_status
 except ImportError:  # pragma: no cover - bare-module shape (hooks/ on sys.path)
+    from shipping import capture_prior_work
+    from platform_evidence import inventory as _platform_inventory
     from shared_util import _utc_now_iso, load_json as _shared_load_json
     from review_evidence_schema import ENGINEERING_REVIEW_CONTRACT, engineering_contract_status
 
@@ -388,16 +393,18 @@ def engage_marker(
             "schema": 1,
             "engineering_review_contract": ENGINEERING_REVIEW_CONTRACT,
             "baseline_sha": baseline,
+            "prior_work": capture_prior_work(root, baseline),
             "status": "active",
             "skill": skill,
             "session_id": session_id or None,
             "started_at": now,
             "updated_at": now,
-            "run_id": None,
+            "run_id": uuid.uuid4().hex,
             "slug": None,
             "phase": None,
             "completed_at": None,
             "stand_down_reason": None,
+            "engineering_inventory": _platform_inventory(root),
         }
     return marker if _atomic_write_json(marker_path(root), marker) else None
 
@@ -960,7 +967,8 @@ def main(argv: list[str]) -> int:
                     break
                 if "=" in tok:
                     k, v = tok.split("=", 1)
-                    if k in ("schema", "status", "baseline_sha", "engineering_review_contract"):
+                    if k in ("schema", "status", "baseline_sha", "prior_work", "started_at",
+                             "engineering_review_contract", "engineering_inventory", "engineering_intake"):
                         # Lifecycle verbs own transitions; fresh engagement
                         # owns the immutable policy and pre-work baseline.
                         continue

@@ -818,10 +818,14 @@ def merge_branch_to_main_and_prune(
     against: str = "main",
     remote: str = "origin",
     push: bool = True,
+    *,
+    mini_fast_forward: bool = False,
 ) -> dict:
     """Merge a clean run-branch into <against>, push, and prune (v3.7.0).
 
-    Only acts on cleanly-mergeable `architect-team/*` branches. The flow:
+    Normally acts only on cleanly-mergeable `architect-team/*` branches.
+    Explicit mini_fast_forward handles a reviewed linked mini/* run via
+    --ff-only and retains the worktree through M7 closeout. The normal flow:
       1. Guard: branch must start with `architect-team/`.
       2. Probe clean-mergeability (no working-tree mutation). Conflict ->
          change nothing, return conflict.
@@ -849,7 +853,8 @@ def merge_branch_to_main_and_prune(
         "worktree_path": worktree_path,
     }
 
-    if not isinstance(branch, str) or not branch.startswith(_BRANCH_PREFIX):
+    prefix = "mini/" if mini_fast_forward else _BRANCH_PREFIX
+    if not isinstance(branch, str) or not branch.startswith(prefix):
         return {**base, "reason": "not-a-run-branch"}
 
     toplevel = _git_show_toplevel()
@@ -858,13 +863,43 @@ def merge_branch_to_main_and_prune(
 
     # Capture the worktree path up front (from porcelain) so pruning still
     # works after the merge, even though the merge runs from <against>.
-    if worktree_path is None:
-        for wt, wt_branch in _parse_worktree_list_porcelain(toplevel):
-            if wt_branch == branch:
-                worktree_path = str(wt)
-                break
-        base["worktree_path"] = worktree_path
+    registered = next((wt for wt, name in _parse_worktree_list_porcelain(toplevel) if name == branch), None)
+    if worktree_path is not None and Path(worktree_path).resolve() != registered:
+        return {**base, "reason": "worktree-branch-mismatch"}
+    worktree_path = str(registered) if registered and registered != toplevel else None
+    base["worktree_path"] = worktree_path
+    if mini_fast_forward and (not worktree_path or not push or against != "main"):
+        return {**base, "reason": "mini-needs-linked-run-and-authorized-main-push"}
 
+    # A clean merge can still introduce unreviewed paths from an advanced
+    # target. Pin the reviewed source and refuse that case before checkout.
+    merge_source = branch
+    reviewed_tree = None
+    source = Path(worktree_path or toplevel)
+    if (source / ".architect-team").is_dir():
+        plugin_root = str(Path(__file__).resolve().parents[2])
+        if plugin_root not in sys.path:
+            sys.path.insert(0, plugin_root)
+        try:
+            from hooks import shipping
+            marker = shipping.contract_marker(source)
+            if marker:
+                merge_source, reviewed_tree = shipping.verified_head(source)
+                current = _git_run(["git", "-C", str(toplevel), "rev-parse", "--verify", f"refs/heads/{branch}"])
+                ancestor = _git_run(["git", "-C", str(toplevel), "merge-base", "--is-ancestor", against, merge_source])
+                if current.stdout.strip() != merge_source or ancestor.returncode:
+                    return {**base, "reason": "integrate-target-and-repeat-review"}
+                if (not _commit_identity_args(toplevel)
+                        or _git_run(["git", "-C", str(toplevel), "diff", "--cached", "--quiet"]).returncode):
+                    return {**base, "reason": "merge-needs-identity-and-clean-index"}
+                prior = marker.get("prior_work") or {}
+                if prior.get("staged") or prior.get("dirty"):
+                    return {**base, "reason": "preserve-pre-existing-worktree-edits"}
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            return {**base, "reason": "shipping-review-failed", "warning": str(exc)}
+
+    if mini_fast_forward and not reviewed_tree:
+        return {**base, "reason": "mini-needs-independent-review"}
     if not _branch_cleanly_mergeable(toplevel, branch, against):
         return {**base, "conflict": True, "reason": "conflict"}
 
@@ -885,8 +920,8 @@ def merge_branch_to_main_and_prune(
             str(toplevel),
             *_commit_identity_args(toplevel),
             "merge",
-            "--no-ff",
-            branch,
+            "--ff-only" if mini_fast_forward else "--no-ff",
+            merge_source,
             "-m",
             f"Merge {branch}",
         ],
@@ -899,13 +934,21 @@ def merge_branch_to_main_and_prune(
 
     merged = {**base, "merged": True}
 
+    push_target = against
+    if reviewed_tree:
+        head = _git_run(["git", "-C", str(toplevel), "rev-parse", "HEAD", "HEAD^{tree}"])
+        ids = head.stdout.splitlines()
+        if head.returncode or len(ids) != 2 or ids[1] != reviewed_tree:
+            return {**merged, "reason": "merge-tree-changed-review-required"}
+        push_target = f"{ids[0]}:refs/heads/{against}"
+
     pushed = False
     if push:
         # Network op — the headline A7 fix: bounded timeout so a hung
         # credential prompt cannot hang the run forever; TimeoutExpired routes
         # to the push-rejected best-effort branch via _git_run's returncode 124.
         push_result = _git_run(
-            ["git", "-C", str(toplevel), "push", remote, against],
+            ["git", "-C", str(toplevel), "push", remote, push_target],
             timeout=_NETWORK_GIT_TIMEOUT,
         )
         if push_result.returncode != 0:
@@ -919,6 +962,8 @@ def merge_branch_to_main_and_prune(
         pushed = True
 
     merged = {**merged, "pushed": pushed}
+    if mini_fast_forward:
+        return {**merged, "reason": "merged-awaiting-mini-closeout"}
 
     # Remove the worktree FIRST — git refuses to delete a branch that is still
     # checked out in a worktree. cleanup_run_worktree(remove_branch=False) so

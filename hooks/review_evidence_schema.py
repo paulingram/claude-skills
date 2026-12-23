@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sys
 from datetime import datetime
@@ -26,8 +27,10 @@ from typing import Any
 # as a sibling script (hook run as `python3 <hooks-dir>/x.py`) and as a package
 # import (`hooks.review_evidence_schema`).
 try:  # package import (tests, orchestrator)
+    from hooks import platform_evidence
     from hooks.frontend_impact import changed_files_touch_frontend
 except ImportError:  # sibling-script import (hook execution)
+    import platform_evidence
     from frontend_impact import changed_files_touch_frontend
 
 # Evidence schema v7 (v2.0.0 added the six required Verified Agent Output
@@ -120,6 +123,8 @@ def engineering_contract_status(workspace: Path | str | None) -> tuple[bool, lis
     if not isinstance(marker, dict):
         return False, ["engineering_review_contract: active-run marker must be an object"]
     if "engineering_review_contract" not in marker:
+        if "engineering_intake" in marker:
+            return False, ["bound engineering intake is missing its engineering_review_contract"]
         return False, []
     version = marker["engineering_review_contract"]
     if type(version) is not int or version != ENGINEERING_REVIEW_CONTRACT:
@@ -129,6 +134,13 @@ def engineering_contract_status(workspace: Path | str | None) -> tuple[bool, lis
 
 def _nonempty(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
+
+
+def _resolved(value: Any) -> bool:
+    return _nonempty(value) and value.strip().casefold() not in {
+        "unknown", "unverified", "latest", "n/a", "none", "unspecified", "tbd",
+        "not verified", "not checked", "not applicable", "unavailable",
+    }
 
 
 def _evidence_list(value: Any) -> bool:
@@ -180,14 +192,22 @@ def _validate_artifacts(artifacts: Any, workspace: Path | str | None,
             gaps.append(f"engineering_review.artifacts {path}: workspace required to verify current bytes")
             continue
         target = root / path
+        mode = item.get("mode", "100644")
         try:
             if not target.resolve().is_relative_to(root):
                 gaps.append(f"engineering_review.artifacts {path}: outside workspace")
             elif deleted:
                 if target.exists() or target.is_symlink():
                     gaps.append(f"engineering_review.artifacts {path}: claimed deleted but still exists")
+            elif target.is_symlink():
+                link = os.fsencode(os.readlink(target))
+                if mode != "120000" or hashlib.sha256(link).hexdigest() != digest:
+                    gaps.append(f"engineering_review.artifacts {path}: stale symlink or missing mode 120000")
             elif not target.is_file():
                 gaps.append(f"engineering_review.artifacts {path}: reviewed file is missing")
+            elif mode not in ("100644", "100755") or (
+                    os.name != "nt" and (mode == "100755") != bool(target.stat().st_mode & 0o100)):
+                gaps.append(f"engineering_review.artifacts {path}: reviewed mode differs from current file")
             else:
                 checksum = hashlib.sha256()
                 with target.open("rb") as stream:
@@ -207,6 +227,7 @@ def _validate_artifacts(artifacts: Any, workspace: Path | str | None,
 def validate_engineering_review(review: Any, *, workspace: Path | str | None = None,
                                 expected_producer: str | None = None,
                                 expected_reviewer: str | None = None,
+                                task_id: str | None = None,
                                 required_artifacts: list[str] | None = None) -> list[str]:
     """Validate review evidence and current bytes, not the truth of judgment.
 
@@ -226,7 +247,7 @@ def validate_engineering_review(review: Any, *, workspace: Path | str | None = N
         gaps.append("engineering_review.producers must identify every producer, including the lead")
     else:
         normalized = {producer.strip() for producer in producers}
-        if _nonempty(reviewer) and reviewer.strip() in normalized:
+        if _nonempty(reviewer) and reviewer.strip().casefold() in {name.casefold() for name in normalized}:
             gaps.append("engineering_review.reviewer is a producer; independent review required")
         if expected_producer and expected_producer.strip() not in normalized:
             gaps.append(f"engineering_review.producers omits producer {expected_producer!r}")
@@ -260,7 +281,7 @@ def validate_engineering_review(review: Any, *, workspace: Path | str | None = N
             for field in ("platform", "execution_surface", "version", "skill_note"):
                 if not _nonempty(context.get(field)):
                     gaps.append(f"engineering_review.platform.contexts requires {field}")
-            if isinstance(context.get("version"), str) and context["version"].strip().lower() in {"unknown", "unverified", "latest", "n/a", "none", "unspecified"}:
+            if _nonempty(context.get("version")) and not _resolved(context["version"]):
                 gaps.append("engineering_review.platform.version must identify the actual runtime, not an unresolved placeholder")
             if not _evidence_list(context.get("version_evidence")):
                 gaps.append("engineering_review.platform.contexts requires version_evidence")
@@ -284,7 +305,7 @@ def validate_engineering_review(review: Any, *, workspace: Path | str | None = N
             else:
                 for source in sources:
                     for field in ("reference", "checked_at", "compatibility"):
-                        if not isinstance(source, dict) or not _nonempty(source.get(field)):
+                        if not isinstance(source, dict) or not _resolved(source.get(field)):
                             gaps.append(f"engineering_review.platform.sources requires {field}")
                     if isinstance(source, dict) and _nonempty(source.get("checked_at")):
                         try:
@@ -311,6 +332,8 @@ def validate_engineering_review(review: Any, *, workspace: Path | str | None = N
             gaps.append("engineering_review.performance requires evidence or a reason why no speedup is claimed")
         if performance.get("quality_preserved") is not True:
             gaps.append("engineering_review.performance.quality_preserved must be true; speed cannot excuse quality or platform regressions")
+    if not gaps and workspace is not None:
+        gaps += platform_evidence.validate(Path(workspace), review, task_id)
     return gaps
 
 REQUIRED_EVIDENCE_FIELDS = {
@@ -616,6 +639,7 @@ def validate_evidence(evidence: dict[str, Any], *, workspace: Path | str | None 
     if required or (isinstance(independent, dict) and "engineering_review" in independent):
         gaps += validate_engineering_review(
             engineering, workspace=workspace,
+            task_id=evidence.get("task_id"),
             expected_producer=evidence.get("teammate") if _nonempty(evidence.get("teammate")) else None,
             expected_reviewer=independent.get("reviewer") if isinstance(independent, dict) and _nonempty(independent.get("reviewer")) else None,
             required_artifacts=evidence.get("files_changed") if isinstance(evidence.get("files_changed"), list) else None,

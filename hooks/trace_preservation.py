@@ -22,8 +22,10 @@ from typing import Any, BinaryIO, Iterator
 
 try:
     from . import decision_trace as trace
+    from . import trace_delivery
 except ImportError:  # Direct script/plugin imports.
     import decision_trace as trace  # type: ignore[no-redef]
+    import trace_delivery
 
 
 SCHEMA = "decision-trace-worktree-archive/v1"
@@ -69,19 +71,12 @@ def _primary_checkout(source: Path, requested: Path | str | None) -> Path:
                 registered.append(candidate)
     if source not in registered:
         raise PreservationError("source is not a registered Git worktree")
-    primary = []
-    for candidate in registered:
-        try:
-            gitdir = _git_path(candidate, _git_value(candidate, "rev-parse", "--git-dir"))
-        except (PreservationError, OSError, subprocess.SubprocessError):
-            if candidate == source:
-                raise
-            continue
-        if gitdir == common:
-            primary.append(candidate)
-    if len(primary) != 1 or primary[0] == source:
+    # Git lists the primary checkout first. Verify its Git directory before
+    # trusting it and avoid spawning a Git process per sibling on every append.
+    main = registered[0]
+    gitdir = _git_path(main, _git_value(main, "rev-parse", "--git-dir"))
+    if gitdir != common or main == source:
         raise PreservationError("cannot preserve a worktree into itself or an unverified primary checkout")
-    main = primary[0]
     if requested is not None and Path(requested).resolve(strict=True) != main:
         raise PreservationError("requested archive destination is not the primary checkout")
     destination = main / trace.TRACE_RELATIVE_PATH / ARCHIVE_DIRECTORY
@@ -340,6 +335,7 @@ def _write_snapshot(state: trace._Directory, destination: trace._Directory,
     stem = "worktree-" + now.strftime("%Y%m%dT%H%M%S%fZ") + "-" + uuid.uuid4().hex
     filename, temp = stem + ".tar.gz", "." + stem + ".tar.gz.tmp"
     companion = stem + ".manifest.json"
+    ticket = trace_delivery.prepare(state, locks)
     source_head = _git_value(source, "rev-parse", "--verify", "HEAD").strip()
     if len(source_head) not in (40, 64) or any(char not in "0123456789abcdef" for char in source_head):
         raise PreservationError("cannot verify source Git revision")
@@ -380,6 +376,7 @@ def _write_snapshot(state: trace._Directory, destination: trace._Directory,
             destination.atomic(companion, payload)
             if json.loads(destination.read(companion, max(trace.MAX_STATE_BYTES, len(payload)))) != companion_data:
                 raise PreservationError("archive receipt verification failed")
+            trace_delivery.publish(main_traces, ticket, filename, checksum)
             # Persist newly-created ancestor entries as well as the two files.
             # Directory fsync is available on the same POSIX path as the logger.
             with trace._Directory.root(main) as parent:
@@ -411,6 +408,7 @@ def _prepare(stack: contextlib.ExitStack, workspace: Path | str,
     # it might still publish a remote receipt absent from the local archive.
     stack.enter_context(trace._mutex(locks, ".export.lock"))
     stack.enter_context(trace._mutex(locks))
+    trace._ensure_git_excluded(source)
     with trace._store(main, create=True) as (_, main_traces):
         with trace._mutex(main_traces):
             trace._ensure_git_excluded(main)

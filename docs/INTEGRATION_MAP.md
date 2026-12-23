@@ -12,6 +12,10 @@ note: "Doc refresh 2026-11-09 for v4.1.0 — quiet-holds-and-the-users-release: 
 
 | Seam | Contract and behavior |
 | --- | --- |
+| Intake → independent reviewers | `platform_evidence.py` binds objective IDs, catalog revision, per-actor skill receipts and comparable measurements. |
+| Trace → final acceptance | `trace_audit.py` reconciles observed checks and agent returns against explicit decisions in current and archived segments. |
+| Worktree → scheduler | `trace_delivery.py` carries outstanding delivery through verified local snapshots with separate destination receipts. |
+| Final approval → commit and push | `shipping.py` verifies exact paths, modes and content and guards publication of the reviewed object. |
 | Claude/Codex lifecycle → local trace | Existing hook events feed `hooks/decision_trace.py`; metadata only. Explicit semantic events link assessments, questions/responses, delegation, reviews, tests, and acceptance. |
 | Task/idle/master/convergence → review validator | Additive `engineering_review` contract, independent identities, current artifacts and full final changed scope. Fresh runs version the requirement; existing unversioned runs retain legacy validation. |
 | Trace → local storage | `.architect-team/traces/` and `.architect-team/trace-config.json`, excluded from Git; date/size rotation and local gzip archival preserve events. |

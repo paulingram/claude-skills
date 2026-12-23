@@ -38,6 +38,20 @@ and [decision trace](../skills/common-pipeline-conventions/references/decision-t
 for the operational contract. Local hook trust is still required; this does not
 enable local hooks inside cloud-orchestrated ChatGPT Work.
 
+## Confirm the release
+
+Use the active marker's run ID in intake and child sessions. Run
+`python3 "$CT6_ROOT/hooks/platform_evidence.py" bind --workspace .` after
+recording engineering objectives. Each actor reads the applicable platform
+guidance and references. The final decision audit checks linked returns,
+reviewer independence, parent dispositions and the latest lead acceptance.
+The [process map](../docs/CT6-Process-Map.html) follows all six entry routes.
+
+From the source checkout, `python3 scripts/evals/verify_hosts.py` runs offline
+contract checks across both packages with disposable platform fixtures.
+`python3 codex/verify.py "$MARKET"` exercises local Codex discovery in an
+isolated home. Neither step signs in to a project or changes global hook trust.
+
 ## 1. Check the local CLI
 
 Use Git, Python 3.10+, Node 20.19+ and a POSIX shell. The [Codex CLI](https://developers.openai.com/codex/cli/) needs plugin and hook support. Sign in to Codex before starting a session. Cloud-orchestrated ChatGPT Work does not run local plugin hooks.

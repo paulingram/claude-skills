@@ -25,7 +25,8 @@ The contract's required fields are:
 | `version` | Integer `1`. |
 | `reviewer`, `producers` | Actual distinct reviewing/producing identities. |
 | `artifacts` | Current path/hash bindings or verified deletions for the entire reviewed change. |
-| `objectives` | One `{criterion, verdict: "pass", evidence: [...]}` entry per acceptance criterion. |
+| `intake_revision` | Copy the active revision from `platform_evidence.py bind` when intake is bound. |
+| `objectives` | One `{id, criterion, verdict: "pass", evidence: [...]}` entry per assigned criterion. Use the exact bound IDs and criteria. Master covers all of intake. |
 | `quality` | `{verdict: "pass", evidence: [...]}` covering correctness, maintainability, failure handling, and relevant project standards. |
 | `platform` | `{verdict: "pass", contexts: [...], evidence: [...]}` with each execution surface's actual constraints. |
 | `performance` | `{status: "measured" | "unmeasured" | "not-applicable", evidence: [...], quality_preserved: true}`; an unmeasured benefit is not a demonstrated speedup. |
@@ -51,6 +52,52 @@ from the recorded baseline, including lead changes and new files. Aggregate
 reviewer counts alone cannot approve a new-contract master gate. At the final
 boundary run the completion audit with `--check --final`; early exploration
 does not falsely require a finished master audit.
+
+### Platform reads and performance results
+
+Use the catalog and commands in the shared platform discipline chapter.
+Each used skill names its exact catalog `name` and `source`. Set
+`read_evidence` to the path printed by the **reviewer's** read. The gate
+independently checks receipts for every declared producer, the skill bytes,
+and required sources. Check official documentation or installed help during
+the run, record a timezone-aware ISO 8601 `checked_at` and state how the
+source applies to the runtime. Check each target platform even when the
+orchestrator runs on Linux.
+
+For each measured objective, preserve the comparison under
+`.architect-team/benchmarks/`. Include its `{path, sha256}` in
+`performance.benchmarks` with `status: "measured"`. Hash the exact file
+bytes. The following example uses placeholders for run-specific values.
+
+```json
+{
+  "revision": "<current intake revision>",
+  "baseline_sha": "<run-start commit>",
+  "artifacts": [{"path": "models/orders.py", "sha256": "<reviewed SHA-256>"}],
+  "objective_id": "DATA-1",
+  "command": "python tests/compare.py",
+  "workload": "orders fixture v3, 5 million rows, warm cache, median of 10 runs",
+  "environment": "same pinned worker image and instance size for both runs",
+  "metric": "elapsed",
+  "direction": "lower",
+  "unit": "seconds",
+  "baseline": 100,
+  "candidate": 48,
+  "correctness_check": "Compared every row, null value and duplicate count",
+  "correctness_passed": true,
+  "exit_code": 0
+}
+```
+
+Use identical metric, unit, workload and conditions. Bind the actual measured
+files using entries from the review and retain raw test output for inspection.
+The validator checks the baseline commit when recorded and recomputes the
+ratio as baseline divided by candidate for `lower`, reversed for `higher`.
+It enforces each minimum ratio. Verify other targets, sample quality, actual
+command execution and comparison conditions in the independent review. A
+failed correctness check invalidates even a faster result. A required
+measurement cannot be marked `unmeasured` or `not-applicable`. Ordinary
+work without a measured claim needs only a reason for that status.
 
 ## Base review evidence
 

@@ -57,6 +57,12 @@ completion. Any subsequent artifact change or rebase requires refreshed review
 bindings and affected checks before shipping. Mini's shorter planning path
 does not remove independent engineering acceptance.
 
+Stage only reviewed files. Follow `git-commit-identity.md` for both
+`git_identity.py git -- commit -m "<message>"` and any authorized
+`git_identity.py git -- push -u origin <current-branch>`. The wrapper checks
+the isolated index and committed tree. On drift, stop and repeat the affected
+tests and independent review before publication.
+
 ### Commit sequence
 
 1. Stage all M4 + M5 + doc-currency + openspec-archive changes.
@@ -66,7 +72,7 @@ does not remove independent engineering acceptance.
    Dispatch-Mode: <teams|subagents>
    Co-Authored-By: Claude <noreply@anthropic.com>
    ```
-   Identity (v3.67.0): the commit is authored as the checkout's RECORDED person — `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/git_identity.py" --cwd <repo-root> git -- commit ...` (or the explicit `-c user.name="<name>" -c user.email="<email>"` pair from `.architect-team/git-identity.json`) per `common-pipeline-conventions` `## Git commit identity discipline (v3.67.0)` -- never a hardcoded author, never ambient git config alone (`skills/common-pipeline-conventions/references/git-commit-identity.md`).
+   Identity (v3.67.0): the commit is authored as the checkout's RECORDED person — `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/git_identity.py" --cwd <repo-root> git -- commit ...` per `common-pipeline-conventions` `## Git commit identity discipline (v3.67.0)` -- never a hardcoded author, never ambient git config alone (`skills/common-pipeline-conventions/references/git-commit-identity.md`).
 
    The `Dispatch-Mode:` trailer (v1.5.0) is derived from
    `.architect-team/intake-state.json`'s `dispatch_mode` field — recorded
@@ -83,77 +89,34 @@ does not remove independent engineering acceptance.
    ```
 
    This `git_commit` invocation is best-effort and NEVER blocks, fails, or alters the commit, the subsequent push, or the merge — a notifier failure does not affect git in any way.
-3. Push the working branch: `git push -u origin mini/<slug>`.
+3. Push the working branch: `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/git_identity.py" --cwd <repo-root> git -- push -u origin mini/<slug>`.
 
 ### Merge sequence
 
-1. `git fetch origin`
-2. If `main` is unchanged since branch creation: fast-forward `main` to the branch tip:
+Only a green M7 with push and auto-merge enabled can land on `main`.
+`--no-merge` and `--no-auto-merge` preserve the branch and worktree for a PR.
+M8 re-evaluation, escalation and any failed gate retain the source worktree.
+
+1. Run `git fetch origin`. If `main` advanced, rebase the working branch with
+   `git rebase origin/main`. On conflict halt and record the files in
+   `.architect-team/mini/<slug>/merge-conflict.json`. Never auto-resolve.
+   After a successful rebase, repeat affected tests and independent review.
+   Republish the branch through the wrapper with
+   `git -- push --force-with-lease origin mini/<slug>`. Never force-push main.
+2. **Linked run worktree** — invoke the following helper from the **main
+   checkout** with the registered run path. It verifies the reviewed branch,
+   runs `git merge --ff-only`, compares the resulting tree and pushes the pinned
+   commit. Only `merged-awaiting-mini-closeout` means success. On any other
+   result halt, retain the branch and worktree, and report the reason.
    ```bash
-   git checkout main && git merge --ff-only mini/<slug> && git push origin main
+   $(command -v python3 || command -v python) -c "import sys; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/scripts/setup'); from worktree_lifecycle import merge_branch_to_main_and_prune; print(merge_branch_to_main_and_prune('mini/<slug>', sys.argv[1], mini_fast_forward=True))" "$WORKTREE_PATH"
    ```
-3. If `main` has advanced: rebase the branch on `main` then fast-forward:
-   ```bash
-   git rebase origin/main && git push --force-with-lease origin mini/<slug>
-   git checkout main && git merge --ff-only mini/<slug> && git push origin main
-   ```
-4. If rebase produces conflicts: **halt**. Write `.architect-team/mini/<slug>/merge-conflict.json` with the conflict files and surface to the user. **Never** auto-resolve. **Never** use `--no-verify`. **Never** use `--force` (only `--force-with-lease`).
-5. On success: delete the working branch locally and remotely (`git push origin --delete mini/<slug>; git branch -d mini/<slug>`).
-
-### Cleanup the run worktree (v1.3.0)
-
-After the merge succeeds and the branch is deleted (step 5 above), remove the
-run worktree itself. The mini pipeline just merged its own branch to main;
-the worktree's purpose is fulfilled. This is the "in-run cleanup" trigger
-documented in `common-pipeline-conventions` `## Auto-worktree lifecycle`
-`### Auto-cleanup (v1.3.0)` — the other trigger (the start-of-run sweep at
-the slash commands) handles every OTHER prior-run merged worktree.
-
-Invoke `cleanup_run_worktree` against the current worktree path, with
-`remove_branch=False` because step 5 already deleted the branch (a second
-`git branch -d` would be a no-op-with-error). Polyglot pattern:
-
-```bash
-python3 -c "import sys; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/scripts/setup'); from worktree_lifecycle import cleanup_run_worktree; from pathlib import Path; cleanup_run_worktree(Path.cwd(), remove_branch=False)" || python -c "import sys; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/scripts/setup'); from worktree_lifecycle import cleanup_run_worktree; from pathlib import Path; cleanup_run_worktree(Path.cwd(), remove_branch=False)"
-```
-
-`cleanup_run_worktree` is idempotent — if the worktree has already been
-removed by some other path, the call is a no-op. The `git worktree remove`
-runs from the main repo's toplevel (not from inside the worktree being
-removed), so it doesn't break the orchestrator's cwd mid-call; the helper
-handles that by resolving `_git_show_toplevel()` to the MAIN repo.
-
-This in-run cleanup is best-effort just like the start-of-run sweep: a
-failure surfaces a one-line note and the `/compact` prompt below still
-fires.
-
-**Alignment with `finalize_run_worktree` (v3.6.0).** The end-of-run merge
-check `finalize_run_worktree` is the shared end-of-run disposition the full +
-bug-fix pipelines call at Phase 8 / B8 (remove-if-merged, warn-if-not). The
-mini pipeline's M7 already implements that same intent for its own worktree —
-it merges to main, then removes the worktree above — so it keeps this explicit
-auto-merge-then-clean behavior rather than re-deriving disposition. (Mini runs
-on `mini/<slug>` branches, not `architect-team/<slug>`, so `finalize` — which
-only acts on `architect-team/*` branches — would be a no-op here anyway; the
-M7 step is the mini equivalent.) On the rare unmerged path (the merge in step
-4 failed), M7 leaves the worktree on disk and surfaces a warning naming the
-path + the manual cleanup command, exactly as `finalize` would.
-
-**Alignment with the auto-merge-to-main discipline (v3.7.0).** Mini's M7 IS the
-auto-merge-to-main behavior the v3.7.0 discipline makes the default for the full
-+ bug-fix pipelines — M7 already merges the run branch to `main`, pushes, deletes
-the branch (local + remote), and removes the worktree (the merge sequence + the
-worktree cleanup above). `AUTO_MERGE_MAIN = true` is the mini default; the
-`--no-auto-merge` flag is an alias of `--no-merge` (both set `AUTO_MERGE_MAIN =
-false` and skip the merge sequence, leaving the branch + worktree for a manual
-PR). Conflicts halt (step 4) and are never forced; a rejected `git push origin
-main` (branch protection) halts the same way — `main` is never force-pushed.
-Because mini runs on `mini/<slug>` branches (not `architect-team/<slug>`), it
-keeps its own fast-forward-based merge sequence rather than routing through
-`merge_branch_to_main_and_prune` (which acts only on `architect-team/*`
-branches); the net effect — clean-merge → push → delete-branch → remove-worktree,
-conflict/branch-protection → halt-never-force — is identical. Per
-`common-pipeline-conventions` `## Auto-merge-to-main discipline (v3.7.0)`.
+3. **Single checkout** — in that checkout use `git checkout main` and the
+   recorded-identity wrapper with `git -- merge --ff-only mini/<slug>`.
+   Publish through the same wrapper with `git -- push origin main`. Never
+   proceed after a failed step or a branch-protection rejection.
+4. Keep the run state available through the final trace, delivery manifest,
+   completion marker and notification. Cleanup follows these actions.
 
 ### Mark the run complete (v3.30.0)
 
@@ -176,6 +139,24 @@ Immediately after the run is marked complete (and after M7's own `phase_complete
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/notify/notify.py" run_complete --project <name> --run-id <slug> --elapsed "<elapsed since run start>" --commit <merged-commit-sha> --details "<what shipped: ACs delivered, QA verdict green (cycle N), merged to main>" --progress "All M-phases complete — run closed" --plan-file "<workspace>/.architect-team/delivery/<slug>-manifest.md" || python "${CLAUDE_PLUGIN_ROOT}/scripts/notify/notify.py" run_complete --project <name> --run-id <slug> --elapsed "<elapsed since run start>" --commit <merged-commit-sha> --details "<what shipped: ACs delivered, QA verdict green (cycle N), merged to main>" --progress "All M-phases complete — run closed" --plan-file "<workspace>/.architect-team/delivery/<slug>-manifest.md"
 ```
+
+### Cleanup the run worktree (v1.3.0)
+
+Only after successful publication and closeout, verify that `main` contains
+the reviewed tip and the branch still identifies that exact tip. If this run
+used a linked worktree, run the following from the main checkout to preserve
+the audit trail and remove only the registered linked path. Skip removal in
+the single-checkout case. Never pass the main checkout as the run path.
+
+```bash
+$(command -v python3 || command -v python) -c "import sys; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/scripts/setup'); from worktree_lifecycle import cleanup_run_worktree; from pathlib import Path; cleanup_run_worktree(Path(sys.argv[1]), remove_branch=False)" "$WORKTREE_PATH"
+```
+
+On preservation or cleanup failure stop and report the retained paths.
+After successful cleanup delete the merged branch with
+`git branch -d mini/<slug>` and `git push origin --delete mini/<slug>`.
+The full and bug-fix lanes use `finalize_run_worktree` for
+`architect-team/*` branches. Mini retains its fast-forward policy.
 
 ### Compact prompt
 

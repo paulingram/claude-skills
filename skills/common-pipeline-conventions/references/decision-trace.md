@@ -4,6 +4,7 @@
 
 - Record the work across the entire agent tree
 - Event contract and commands
+- Reconcile the run before acceptance
 - Local storage and review
 - Cloud export
 - Failure and completeness boundaries
@@ -28,6 +29,7 @@ redacted form and link the evidence needed to review the decision.
 | `assessment` | Objective, known facts, uncertainty, available evidence, and what needs evaluation. |
 | `decision` | Options considered, selected option, concise reason, rejected alternatives, and expected impact. |
 | `question.asked` | The question, why the answer is necessary, the decision it affects, and what remains blocked. |
+| `question.closed` | Explicit disposition and reason when a question no longer needs an answer. |
 | `user.response` | The relevant redacted answer, linked question, interpretation, and remaining ambiguity. |
 | `plan.changed` | Evaluation of new information and its concrete effect on scope, requirements, approach, or assignments. |
 | `agent.dispatch` | Parent/child identifiers, role, objective, owned scope, platform context, required evidence, and brief reference. |
@@ -77,6 +79,51 @@ Explicit semantic records remain mandatory for decisions, clarification,
 reviews, and tests. Existing decisions-ledger entries also feed this trace while
 preserving the homepage's current decision display.
 
+## Reconcile the run before acceptance
+
+Read the automatically allocated run ID from the active marker with
+`python3 "${CLAUDE_PLUGIN_ROOT}/hooks/run_continuity.py" --root . --status`.
+Use that value as `RUN_ID` and set `CT6_TRACE_RUN_ID` in child sessions.
+Keep it in intake and every child brief. A resumed run keeps its ID. Engage the run before the first operational decision.
+
+1. Record an assessment and decision with actor, decision ID and rationale.
+   For `question.asked`, include the actual question and why. Link
+   `user.response` with the relevant redacted `--content-excerpt` and link a
+   reasoned `decision` or `plan.changed` back to the answer. Use the same
+   decision ID throughout. An unsolicited instruction can use outcome
+   `volunteered`. For a withdrawn, cancelled or superseded question record a
+   linked `question.closed` with that outcome and reason. Silence is never consent.
+2. Use child as `--agent-id`, sender as `--parent-agent-id` and give the
+   task ID, brief and reason on dispatch. Alternatively specify sender as agent
+   and pass `--child-agent-id` on dispatch. Each return links its dispatch and
+   evidence with the same child, parent and task. Match observed start/stop IDs.
+   Record the actual independent reviewer, artifact references, findings and
+   verdict as `review.result` linking that exact return. The parent records an `acceptance` for that task
+   with evidence and rationale linking the return and review. For rejected or
+   unverified work link `agent.feedback` to that disposition and the next
+   dispatch, result or reasoned decision to the feedback. Record reruns separately.
+3. For every `test.result`, include actor, `--check-name`, `--ref` to the result
+   and actual `--exit-code` (zero for `passed`, nonzero for `failed`). Use a
+   reason without an exit for `skipped`, `unavailable` or `not-applicable`.
+   Match each observed question tool or recognized test command by
+   `--tool-use-id` or its post-tool event ID. Use the observed actor when supplied.
+   Record other tests explicitly, including those run outside the host.
+4. Once the integrated change has passed independent review, the lead records
+   a run-level `acceptance` without a task ID. Link the independent run-level
+   `review.result` and successful test evidence, or justified non-applicability.
+   Repeat `--related-event-id` for separate links. A worker's approval of its
+   own work cannot establish acceptance. Keep final delivery subject to the
+   separate engineering, scope and Git checks.
+
+Run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/decision_trace.py" audit --workspace . --run-id "$RUN_ID"`.
+Exit 1 reports missing links or unavailable coverage. Check `final_acceptance`
+as well as `complete`. The final completion check enforces both for bound
+engineering intake. An explicit project opt-out disables this history requirement.
+`CT6_TRACE_REQUIRE_COMPLETE=1` requires it even for legacy runs and refuses a
+disabled trace. Recover missing evidence from actual artifacts or report the
+gap. The audit covers recorded events and recognized host observations. It
+cannot attest to unseen actions, the truth of arbitrary text or model cognition.
+
 ## Local storage and review
 
 Logs live beneath `<workspace>/.architect-team/traces/`; configuration lives at
@@ -86,6 +133,16 @@ not stage logs/configuration or copy them into project deliveries by default.
 Already-tracked files cannot be hidden by an ignore rule: report that conflict.
 A user may explicitly request a reviewed, sanitized export; that does not
 authorize uploading the entire history.
+
+Linked Git worktrees read the primary checkout's local configuration on each
+operation. The logger verifies the worktree registration, common Git directory
+and untracked settings before using that policy. Setting `enabled` to false
+in the primary checkout stops writes and export in every linked checkout.
+A child can set a partial override such as `{"retention_days": 7}` or
+`{"cloud": {"enabled": false}}`. It cannot re-enable a disabled destination,
+change accounts or redirect logs. Unspecified fields follow primary settings.
+An old full child configuration counts as an explicit override. Replace it
+with `{}` in the child to inherit the whole project policy again.
 
 Defaults are local logging enabled, 5 MiB file rollover, a 16 KiB event bound,
 daily rotation, and archival after 30 days. Age-based rotation occurs on the
@@ -120,17 +177,29 @@ leaves the run worktree and branch available for recovery. Historical worktrees
 without trace state keep their existing cleanup behavior. Manual deletion
 outside CT6's lifecycle helper does not provide this guarantee.
 
-These archives remain local and excluded from Git. They contain full runtime
-evidence, so they are not automatically sent to cloud logging. `tail` and
-`export` operate on a workspace's live trace spool; they do not scan retained
-worktree archives. To review an archived spool with those commands, extract a
-copy into a separate review directory and pass that directory as `--workspace`.
-Inspect the manifest first and use extraction settings that reject paths or
-links outside that directory. Symlink records preserve the link itself; their
-targets were never copied and must not be treated as archived evidence.
-Keep logs and delivery checkpoints together, use the latest retained snapshot,
-and never overwrite an active run's state. Cloud export of restored events is
-an explicit operation with the same destination and retry rules below.
+The full archive stays local and excluded from Git. `tail` reads the active
+workspace, including its rotated segments. To review a removed worktree,
+inspect the manifest and extract a separate copy using settings that reject
+links and paths outside that directory. Pass that copy to `tail --workspace`.
+Never overwrite an active run or export a restored copy. The original snapshot
+predates subsequent delivery receipts, so replaying it can duplicate events.
+
+If cloud delivery is authorized at cleanup, CT6 publishes a private ticket in
+the primary checkout's `.architect-team/traces/worktree-delivery/`. It binds
+the verified archive checksum, approved destinations and existing delivery
+checkpoints. No network call occurs during cleanup. A failed Git removal leaves
+the original checkout in charge. A retry refreshes the same ticket or cancels
+it if cloud export was disabled. Local-only archives never acquire a ticket
+later just because someone enables cloud delivery.
+
+An explicit `export` in the primary checkout processes eligible tickets before
+the primary journal. Only checksum-verified, regular trace segments are read
+from snapshots. Only sanitized events go to the configured log destination.
+Configuration, review files, source artifacts and whole archives stay local.
+The current project policy must still authorize the original destination.
+`status` reports `worktree_delivery_tickets`. A completed ticket becomes a
+local `.receipt` file alongside any remaining tickets. Keep these receipts
+with the archive for review and recovery.
 
 ### Bounds for long-running projects
 
@@ -141,8 +210,9 @@ scans use a 32 MiB budget between segments, so one configured segment can exceed
 that budget (the default segment is 5 MiB). Parsing occurs outside the append
 lock so inspection does not hold up ordinary writers.
 
-One export invocation retains at most 1,000 pending records per destination and
-reports `more_pending`. Repeat export through the existing scheduler or phase
+One export invocation sends at most 1,000 pending records per destination,
+including up to 500 from removed worktrees. It reserves the remaining capacity
+for current work and reports `more_pending`. Repeat export through the existing scheduler or phase
 workflow as needed; inspect failed/unknown receipts before retrying. Export
 still scans historical segments to skip confirmed IDs. The receipt checkpoint
 has a 16 MiB capacity: at capacity the exporter refuses an uncheckpointed send
@@ -177,7 +247,20 @@ when a newer batch succeeds. Cloud failures never erase the local record or
 change a review verdict. Once
 cloud export is configured, invoke it at phase boundaries and close-out, or
 schedule the same command through the project's existing scheduler. Hooks keep
-local appends free of network calls; configuration alone starts no daemon.
+local appends free of network calls. Configuration alone starts no daemon.
+
+Run the scheduler against the primary checkout to include removed worktrees.
+Each archived delivery row identifies its archive. Exit code 1 means a backlog,
+malformed record, unavailable destination, outstanding failure or uncertain
+delivery needs attention. Inspect `invalid_local_records`, `more_pending`,
+`invalid_worktree_tickets`, `unavailable_worktree_destinations` and destination
+receipts. Unknown event fields and unrecognized metadata count as invalid.
+An unreadable ticket or a snapshot with a failed integrity check stays on
+disk for repair. The command still handles healthy journals and exits 1.
+An explicitly requested disabled destination also exits 1. Exit code 2
+signals an execution error. A globally disabled, untargeted export is an idle
+no-op. Preserve damaged segments for review. Fix settings or restore a verified
+copy before retrying.
 
 Delivery checkpoints bind to the configured destination. Azure subscription and
 GCP account/quota-project changes retain receipts because endpoint/project fields
