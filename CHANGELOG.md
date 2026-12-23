@@ -14,7 +14,9 @@ New work, a changed requirement or a later failure reopens approval. Resolve fin
 
 Use the optional [platform check](docs/PLATFORM_VERIFICATION.md) and [cloud check](docs/CLOUD_VERIFICATION.md) to verify specific connections. Both run offline by default.
 
-Both packages share 60 source skills, 39 agents and 30 commands. Codex exposes 98 entries including eight OpenSpec adapters. Suite **9533 passing + 2 skipped** (291 test files, Linux and Python 3.12).
+Two historical live-data wiring checks now read the archived OpenSpec coverage map. Both tests run on every full suite.
+
+Both packages share 60 source skills, 39 agents and 30 commands. Codex exposes 98 entries including eight OpenSpec adapters. Suite **9535 passing + 0 skipped** (291 test files, Linux and Python 3.12).
 
 ## [4.2.0] — 2026-12-22 — Platform review and operational evidence (MINOR)
 

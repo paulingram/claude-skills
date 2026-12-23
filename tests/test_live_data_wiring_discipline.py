@@ -162,21 +162,22 @@ def test_interaction_reviewer_documents_2_pass_audit(plugin_root: Path):
 # ===========================================================================
 
 
-def test_coverage_map_change_name(plugin_root: Path):
-    coverage = plugin_root / "openspec" / "changes" / "live-data-wiring-discipline" / "coverage-map.json"
-    if not coverage.exists():
-        pytest.skip("coverage map archived; structural assertions live in archive")
-    data = json.loads(coverage.read_text(encoding="utf-8"))
+@pytest.fixture
+def wiring_coverage(plugin_root: Path):
+    """Keep both historical assertions active after the OpenSpec change was archived."""
+    archive = plugin_root / "openspec" / "changes" / "archive"
+    coverage = archive / "2026-06-01-live-data-wiring-discipline" / "coverage-map.json"
+    return json.loads(coverage.read_text(encoding="utf-8"))
+
+
+def test_coverage_map_change_name(wiring_coverage):
+    data = wiring_coverage
     assert data["change"] == "live-data-wiring-discipline"
     assert data["version"] == "2.6.0"
 
 
-def test_coverage_map_requirements_cover_all_pillars(plugin_root: Path):
-    coverage = plugin_root / "openspec" / "changes" / "live-data-wiring-discipline" / "coverage-map.json"
-    if not coverage.exists():
-        pytest.skip("coverage map archived; structural assertions live in archive")
-    data = json.loads(coverage.read_text(encoding="utf-8"))
-    titles = " | ".join(r["title"] for r in data["requirements"])
+def test_coverage_map_requirements_cover_all_pillars(wiring_coverage):
+    titles = " | ".join(r["title"] for r in wiring_coverage["requirements"])
     assert "common-pipeline-conventions" in titles
     assert "Layer 3 tool" in titles
     assert "_MOCK_STATE_SIGNATURES" in titles
