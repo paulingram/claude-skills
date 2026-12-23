@@ -96,6 +96,9 @@ The local catalog covers `.agents/skills`, `.claude/skills`, `.codex/skills`,
 through `CT6_PLATFORM_SKILL_ROOTS` as an OS path list of absolute directories.
 Point to dedicated skill directories. Discovery follows nested provider
 catalogs within each supplied directory and skips linked directories.
+The skill name and its directory both identify the provider. Attach mandatory
+provider guidance to that provider's context. A missing required project skill
+blocks binding until restored or the project owner changes the requirement.
 Use `status` to inspect the snapshot. Resolve missing sources before design.
 An unavailable host-only source cannot be certified with a made-up receipt.
 
@@ -125,8 +128,9 @@ when decision tracing is disabled.
 When instructions, sources or objectives change, rerun `bind --reason "…"`
 with the actual decision. The reason requests a fresh revision even if only a
 reference changed. The previous binding is retained. Update briefs, reread
-guidance, refresh the source checks and repeat affected checks and reviews
-before claiming acceptance. A receipt establishes file access. The reviewer
+guidance, refresh the source checks and repeat affected checks and reviews.
+Use timestamps with fractional seconds for source checks. Renew integrated
+tests and review after a rebind. A receipt establishes file access. The reviewer
 must still inspect whether the implementation follows the skill.
 
 ## Use current guidance for the actual runtime

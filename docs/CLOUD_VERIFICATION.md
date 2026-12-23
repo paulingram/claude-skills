@@ -1,10 +1,10 @@
 # Verify one cloud trace destination
 
 Use this optional check before enabling project export. The default command
-validates configuration locally. Only `--live` requests a write. Each live
-invocation sends at most one synthetic `trace.export` event to one existing
-test log. A write can incur provider charges and is subject to that log's
-retention policy. Use an authorized, non-production account and test resource.
+validates configuration locally. Network operations require `--live`.
+A probe writes one synthetic `trace.export` event. A lookup by event ID is
+read-only. Queries and writes can incur charges, and the destination's
+retention policy applies. Use an authorized test resource.
 
 ## Prepare a private test workspace
 
@@ -61,18 +61,58 @@ adapter timeout is 10 seconds per CLI or HTTP operation, configurable from
 1 to 30 seconds. Authentication and ingestion can take separate operations.
 The probe never retries automatically.
 
+## Confirm downstream visibility
+
+Use `--live --readback` for a new probe that must also appear in the test log.
+The command submits once and attempts one lookup after acknowledgement.
+If you already have a probe ID, skip directly to the lookup command below.
+
+```sh
+python3 scripts/evals/verify_cloud.py --workspace "$scratch" --test-destination smoke-aws --live --readback
+```
+
+To recheck an acknowledged, delayed or uncertain event **without writing a
+second one**, set `PROBE_ID` to the original report's `event_id` and retain the
+same test settings. A missing or malformed argument after `--event-id` blocks
+the operation. Omitting the flag entirely requests a new probe.
+
+```sh
+python3 scripts/evals/verify_cloud.py --workspace "$scratch" --test-destination smoke-aws \
+    --live --readback --event-id "$PROBE_ID"
+```
+
+The CLI needs permission to query the specific log. Use the same provider
+account for ingestion and lookup. Adapt both commands for your destination.
+
+| Provider | Readback requirements |
+| --- | --- |
+| [AWS CloudWatch](https://docs.aws.amazon.com/cli/latest/reference/logs/filter-log-events.html) | Use the configured region, group, stream and optional profile with permission for `logs:FilterLogEvents`. Use a dedicated, low-volume test stream. A partial or empty first page cannot prove absence. |
+| [Azure Monitor](https://learn.microsoft.com/en-us/cli/azure/monitor/log-analytics#az-monitor-log-analytics-query) | Add `--azure-workspace "$WORKSPACE_GUID" --azure-table CT6Decisions_CL` for both lookup forms. Use the actual workspace GUID and custom table mapped by the data collection rule. Preserve string `EventId` and dynamic `Event` columns. Ensure the Azure CLI has the query command available. |
+| [Google Cloud Logging](https://docs.cloud.google.com/sdk/gcloud/reference/logging/read) | Use the existing project and log name with read access. Set `project` to the textual ID because Cloud Logging normalizes project numbers in returned log names. |
+
+Each query asks for up to two matching events within one day. The verifier
+requires a single matching row, a recent timestamp, an exact probe UUID, the
+synthetic summary, schema, event type, outcome and a fingerprint of the
+configured destination. Probes issued before this fingerprint was added need
+manual verification. Provider payloads and raw errors stay out of the report.
+This check establishes visibility of that event. Project workload delivery,
+long-term retention and exactly-once delivery require separate evidence.
+
 | JSON status | Exit | Action |
 | --- | --- | --- |
 | `ready` | 0 | Review the intended account and test resource before using `--live`. |
-| `acknowledged` | 0 | The ingestion API acknowledged the synthetic event. Look up the returned `event_id` independently. |
+| `acknowledged` | 0 | The ingestion API accepted the synthetic event. Look it up by `event_id` to check visibility. |
+| `verified` | 0 | The targeted lookup found the matching probe. Require `readback_verified=true` for this claim. |
+| `pending` | 1 | No match was observed. Allow for ingestion delay, then retry with `--event-id`. |
+| `mismatch` | 1 | Inspect duplicate or inconsistent results, destination settings and transformations. |
+| `unverified` | 1 | Check read permissions, provider CLI and query responses. Retry the lookup by ID. |
 | `disabled` or `blocked` | 1 | Check the opt-out, scratch path, selected ID and configuration. Respect any intentional opt-out. |
 | `failed` | 1 | Review the fixed `error_codes`, authentication, permissions, target and provider schema. |
 | `unknown` | 1 | A write may have succeeded. Search for the event ID before considering another run. Each run generates a new ID. |
 
-Invalid arguments exit 2. The JSON field `readback_verified` stays false.
-To verify downstream visibility, allow for ingestion delay and check the
-exact event ID, timestamp and `CT6 synthetic cloud verification` summary in
-the selected log. Record the sanitized outcome in private operational evidence.
+Invalid CLI syntax exits 2. The `write_status` field distinguishes a
+write acknowledgement from a read-only lookup (`not_requested`).
+Record the sanitized outcome in private operational evidence.
 Do not attach private configuration or cloud logs to a commit. Remove the
 temporary configuration and directory when finished.
 

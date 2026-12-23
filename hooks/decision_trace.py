@@ -1299,6 +1299,25 @@ _TEST_RUNNER = re.compile(
 )
 
 
+def _host_identity() -> dict[str, str]:
+    """Identify the code which observed an event, never a claim in its payload."""
+    root = Path(__file__).resolve().parents[1]
+    for host in ("codex", "claude"):
+        manifest = root / f".{host}-plugin/plugin.json"
+        try:
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            if (isinstance(data, dict) and data.get("name") == "architect-team"
+                    and re.fullmatch(r"\d+\.\d+\.\d+", str(data.get("version", "")))):
+                # Both the Codex bridge and Claude export this root. A
+                # checkout-only invocation cannot attest to plugin activity.
+                configured = os.environ.get("CLAUDE_PLUGIN_ROOT")
+                scope = "plugin" if configured and Path(configured).resolve() == root else "standalone"
+                return {"platform": host, "version": data["version"], "scope": scope}
+        except (OSError, ValueError):
+            continue
+    return {}
+
+
 def handle_event(payload: dict[str, Any], workspace: Path | str | None = None) -> dict[str, Any]:
     """Keep only event metadata and activity categories, never raw tool inputs."""
     if not isinstance(payload, dict):
@@ -1306,7 +1325,7 @@ def handle_event(payload: dict[str, Any], workspace: Path | str | None = None) -
     name = payload.get("hook_event_name")
     if name not in HOOK_EVENT_TYPES:
         return {"status": "ignored"}
-    metadata = {"hook_event": name, "source": "automatic-hook"}
+    metadata = {"hook_event": name, "source": "automatic-hook", **_host_identity()}
     for key in ("tool_name", "tool_use_id", "agent_type"):
         if isinstance(payload.get(key), str):
             metadata[key] = payload[key]

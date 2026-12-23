@@ -72,6 +72,13 @@ note: >-
 
 ## Platform engineering and trace additions
 
+- The shared builder in `codex/build.py` selects tracked runtime sources for
+  both distributions. `scripts/setup/host_wiring.py` defines the expected routing
+  so build and installation checks cannot silently disagree.
+- `scripts/evals/verify_installation.py` reuses Codex discovery and local trace
+  scans to check the installed version, content, policy and optional session
+  evidence. It delegates explicit upgrades to the client's package manager.
+
 - `hooks/platform_evidence.py` binds nested skill catalogs, versioned references,
   acceptance objectives and performance thresholds to a run.
 - `hooks/trace_audit.py` reconciles each parent decision, failed check and
@@ -97,7 +104,7 @@ note: >-
   and `decision-trace.md`; every role inherits them through `ct6-agent-core`.
 - `codex/`: generates the same rules and hooks; build remains 98 skills,
   seven Codex hook events, and 39 agent profiles. Claude keeps its ten existing
-  event types; the added trace is observational rather than an approval gate.
+  event types; lifecycle observations supplement the decision audit required at final acceptance.
 
 
 

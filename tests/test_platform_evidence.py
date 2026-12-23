@@ -160,9 +160,10 @@ def test_skill_pin_cannot_be_satisfied_by_an_unrelated_execution_surface(tmp_pat
     source = "skills/provider-reference/SKILL.md"
     write(tmp_path / source, "Remote packaging requirements")
     intake(tmp_path, {**OBJECTIVE, "skill_sources": [source]})
+    bound = platform.bind(tmp_path, "Additional guide")
     linux = engineering(tmp_path)["platform"]["contexts"][0]
     review = engineering(tmp_path)
-    ctx = engineer(tmp_path, review, platform.bind(tmp_path, "Additional guide")["revision"])
+    ctx = engineer(tmp_path, review, bound["revision"])
     review["platform"]["contexts"].append(linux)
     assert any("fit_reason" in g for g in schema.validate_engineering_review(review, workspace=tmp_path))
     ctx.update(fit_reason="Declare model dependencies in the remote runtime")
@@ -433,7 +434,59 @@ def test_newly_supplied_project_skill_invalidates_unavailable_claim(tmp_path):
     new = platform.bind(tmp_path, "User supplied platform guide")
     assert new["skills"][0]["required"] and new["skills"][0]["name"] == "bauplan"
     engineer(tmp_path, review, new["revision"], source)
+    assert any("during the current run" in g for g in schema.validate_engineering_review(review, workspace=tmp_path))
+    ctx["sources"][0]["checked_at"] = datetime.now(timezone.utc).isoformat()
     assert not schema.validate_engineering_review(review, workspace=tmp_path)
+
+
+def test_platform_in_folder_name_is_not_masked_by_generic_skill_name(tmp_path):
+    write(tmp_path / SOURCE, "---\nname: optimize-query\n---\nExecute in the model")
+    project(tmp_path, with_skill=False)
+    review = engineering(tmp_path)
+    ctx = review["platform"]["contexts"][0]
+    ctx.update(platform="Bauplan", skill_status="unavailable")
+    assert any("current read" in g for g in schema.validate_engineering_review(review, workspace=tmp_path))
+    for agent in ("backend-test", "reviewer-1"):
+        _, receipt = platform.read_skill(tmp_path, SOURCE, agent)
+    ctx.update(skill_status="used", skills=[dict(name="optimize-query", source=SOURCE, read_evidence=receipt)])
+    assert not schema.validate_engineering_review(review, workspace=tmp_path)
+
+
+@pytest.mark.parametrize("policy", ["AGENTS.md", "CLAUDE.md"])
+def test_missing_project_requirement_cannot_be_treated_as_optional(tmp_path, policy):
+    write(tmp_path / policy, f"Always read {SOURCE} for remote model work.")
+    project(tmp_path, with_skill=False)
+    intake(tmp_path, OBJECTIVE)
+    with pytest.raises(ValueError, match="required project skill missing"):
+        platform.bind(tmp_path)
+    write(tmp_path / policy, f"Optional guide. Read {SOURCE} if installed.")
+    assert platform.bind(tmp_path, "Project revised the requirement")["skills"] == []
+
+
+def test_mandatory_skill_must_be_attached_to_the_native_context(tmp_path):
+    alternate = "skills/bauplan-config/SKILL.md"
+    write(tmp_path / alternate, "Additional configuration help")
+    project(tmp_path)
+    intake(tmp_path, OBJECTIVE)
+    review = engineering(tmp_path)
+    ctx = engineer(tmp_path, review, platform.bind(tmp_path)["revision"])
+    linux = engineering(tmp_path)["platform"]["contexts"][0]
+    review["platform"]["contexts"].append(linux)
+    linux.update(skill_status="used", skills=[ctx["skills"].pop()], fit_reason="Run the local service")
+    ctx.update(fit_reason="Run the remote model")
+    for actor in ("backend-test", "reviewer-1"):
+        _, receipt = platform.read_skill(tmp_path, alternate, actor)
+    ctx["skills"].append(dict(name="bauplan-config", source=alternate, read_evidence=receipt))
+    assert any("matching platform context" in g for g in schema.validate_engineering_review(review, workspace=tmp_path))
+    ctx["skills"].append(linux["skills"].pop())
+    linux.update(skill_status="not-applicable")
+    assert not schema.validate_engineering_review(review, workspace=tmp_path)
+
+
+def test_review_requires_a_resolved_reviewer_identity(tmp_path):
+    project(tmp_path, with_skill=False)
+    review = engineering(tmp_path, reviewer="unknown")
+    assert any("independent checker" in g for g in schema.validate_engineering_review(review, workspace=tmp_path))
 
 
 @pytest.mark.parametrize("field,value", [("reference", "n/a"), ("compatibility", "unverified")])

@@ -18,12 +18,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-try:
-    from hooks.shared_util import _utc_now_iso
-except ImportError:
-    from shared_util import _utc_now_iso
-
-
 STATE = ".architect-team"
 _CATALOGS = (".agents/skills", ".claude/skills", ".codex/skills", "skills")
 _RATIO = re.compile(r"\b(\d+(?:\.\d+)?)\s*[x×](?!\w)", re.I)
@@ -134,6 +128,11 @@ def _discovery_error(exc: OSError) -> None:
     raise exc
 
 
+def _mandatory(line: str) -> bool:
+    return bool(re.search(r"\b(?:must|require[ds]?|always|use|read|load|invoke)\b", line, re.I)
+                and not re.search(r"\b(?:optional|never|do not|don't|if available|if installed)\b", line, re.I))
+
+
 def _discover(root: Path) -> list[dict]:
     instructions = []
     for name in ("AGENTS.md", "CLAUDE.md"):
@@ -149,11 +148,13 @@ def _discover(root: Path) -> list[dict]:
             if not catalog.is_absolute() or not catalog.is_dir():
                 raise ValueError("CT6_PLATFORM_SKILL_ROOTS requires existing absolute directories")
             roots.append(catalog.resolve())
-    paths = set()
+    paths, mandated = set(), set()
     for line in instructions:
         for relative in re.findall(r"(?<![\w/.:~-])(?:[\w.-]+/)+SKILL\.md\b", line):
             if ".." not in Path(relative).parts:
                 paths.add(root / relative)
+                if _mandatory(line):
+                    mandated.add(root / relative)
     scopes = {}
     for folder in roots:
         if not folder.is_dir() or folder.resolve() != folder:
@@ -174,18 +175,15 @@ def _discover(root: Path) -> list[dict]:
     records = []
     for path in sorted(paths):
         if not path.exists() or path.resolve() != path:
+            if path in mandated:
+                raise ValueError(f"required project skill missing or linked: {path.relative_to(root)}")
             continue
         raw = _read_skill(path)
         header = raw.decode("utf-8").split("---", 2)
         field = re.search(r"""^name:\s*['"]?([a-zA-Z0-9_.:-]+)""", header[1], re.M) if len(header) == 3 else None
         name = field[1] if field else path.parent.name
         source = path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
-        required = any(
-            (source in line or str(path) in line)
-            and re.search(r"\b(?:must|require[ds]?|always|use|read|load|invoke)\b", line, re.I)
-            and not re.search(r"\b(?:optional|never|do not|don't)\b", line, re.I)
-            for line in instructions
-        )
+        required = path in mandated or any(str(path) in line and _mandatory(line) for line in instructions)
         record = dict(name=name, source=source, sha256=_sha(raw), required=required)
         if path in scopes:
             record["scope"] = scopes[path]
@@ -295,7 +293,8 @@ def bind(root: Path, reason: str = "") -> dict:
         raise ValueError("intake or catalog changed, supply --reason and repeat affected reviews")
     updated = {"skills": discovered, "revision": uuid.uuid4().hex if changed else current["revision"]}
     if changed:
-        updated["rebound_at"] = _utc_now_iso()
+        # A rebind and fresh reads often happen in the same second.
+        updated["rebound_at"] = datetime.now(timezone.utc).isoformat(timespec="microseconds")
         path = _local(root, STATE + "/engineering-history/" + current["revision"] + ".json")
         if not continuity._atomic_write_json(path, dict(previous=previous, catalog=current,
                                                         reason=reason, changed_at=updated["rebound_at"])):
@@ -346,7 +345,7 @@ def read_skill(root: Path, source: str, agent: str, references: tuple[str, ...] 
             raise ValueError("skill reference changed, bind with --reason and repeat affected reviews")
         receipt["references"][ref] = digest
         text += f"\n\n{ref}\n" + data.decode("utf-8")
-    if not continuity._atomic_write_json(target, {**receipt, "read_at": _utc_now_iso()}):
+    if not continuity._atomic_write_json(target, {**receipt, "read_at": datetime.now(timezone.utc).isoformat()}):
         raise ValueError("cannot record skill read receipt")
     return text, name
 
@@ -354,7 +353,7 @@ def read_skill(root: Path, source: str, agent: str, references: tuple[str, ...] 
 def _matches(entry: dict, platform: str) -> bool:
     name = re.escape(platform.strip().casefold().split()[0])
     return any(re.search(rf"(^|[.:\-_]){name}($|[.:\-_])", label.casefold())
-               for label in (entry["name"], *entry.get("scope", [])))
+               for label in (entry["name"], Path(entry["source"]).parent.name, *entry.get("scope", [])))
 
 
 def _skills(root: Path, marker: dict, review: dict, objectives: list[dict], task_id: str | None) -> list[str]:
@@ -385,6 +384,8 @@ def _skills(root: Path, marker: dict, review: dict, objectives: list[dict], task
     required.update(source for source, item in catalog.items() if item["required"] and (
         task_id is None or not objectives or any(_matches(item, p) for p in claimed)))
     used: set[str] = set()
+    native_required = {src for src, item in catalog.items()
+                       if item["required"] and any(_matches(item, p) for p in claimed)}
     for ctx in contexts:
         candidates = {s for s, item in catalog.items() if _matches(item, ctx["platform"])}
         covered: set[str] = set()
@@ -419,6 +420,9 @@ def _skills(root: Path, marker: dict, review: dict, objectives: list[dict], task
                     gaps.append(f"missing current skill read receipt for {who}: {src}")
         if candidates and not (covered & candidates):
             gaps.append(f"supplied platform skill for {ctx['platform']} requires a current read")
+        native_required -= covered & candidates
+    if native_required:
+        gaps.append(f"required skills missing from their matching platform context: {sorted(native_required)}")
     if required - used:
         gaps.append(f"missing required supplied skills {sorted(required - used)}")
     return gaps

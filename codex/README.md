@@ -40,6 +40,11 @@ enable local hooks inside cloud-orchestrated ChatGPT Work.
 
 ## Confirm the release
 
+Use the [installation verifier](../docs/INSTALLATION_VERIFICATION.md) to check
+a user's enabled plugin against the marketplace and examine optional tool-pair
+evidence. The explicit local upgrade leaves trust and exported profiles alone.
+Restart the client and review changed definitions in `/hooks`.
+
 Use the active marker's run ID in intake and child sessions. Run
 `python3 "$CT6_ROOT/hooks/platform_evidence.py" bind --workspace .` after
 recording engineering objectives. Each actor reads the applicable platform

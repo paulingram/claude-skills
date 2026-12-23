@@ -105,8 +105,8 @@ Engage before deciding. Retain the ID on resume.
    unverified work the deciding parent links `agent.feedback` to that disposition.
    Keep that task ID on the feedback. Link the next dispatch, result or reasoned
    decision to the feedback. Record reruns separately.
-   Replace failed or unverified returns. After rejection or failed task checks,
-   independently review the latest return and renew parent acceptance. To retire
+   Replace failed or unverified returns. Rerun failed task checks before
+   independent review of the latest return and renewed parent acceptance. To retire
    a task the lead links a same-task `decision` to the finding or feedback with
    evidence, reason and outcome `withdrawn` or `cancelled`.
 3. For every `test.result`, include actor, `--check-name`, `--ref` to the result
@@ -120,8 +120,9 @@ Engage before deciding. Retain the ID on resume.
    links a same-task `decision` with outcome `withdrawn` or `cancelled`, reason
    and evidence. Required engineering checks still apply.
 4. After handoffs, returns, feedback, plan changes, answers, adverse reviews,
-   failures or withdrawals, repeat integrated verification and independent
-   review. The original lead records `acceptance` without task or parent ID.
+   failures, withdrawals or an intake rebind, repeat integrated verification and
+   independent review. Complete any corrective rerun before renewing that review.
+   The original lead records `acceptance` without task or parent ID.
    Repeat `--related-event-id` to link explicit independent `review.result`
    and latest named `test.result` (`passed` or justified `not-applicable`),
    both run-level. Use a reviewer distinct from the lead and accepted producers.

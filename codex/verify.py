@@ -7,43 +7,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-
-def inspect_plugin(cwd, env):
-    server = subprocess.Popen(
-        ["codex", "app-server"],
-        cwd=cwd,
-        env=env,
-        text=True,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-    )
-
-    def request(number, method, params):
-        data = {"jsonrpc": "2.0", "id": number, "method": method, "params": params}
-        print(json.dumps(data), file=server.stdin, flush=True)
-        for line in server.stdout:
-            response = json.loads(line)
-            if response.get("id") != number:
-                continue
-            if "error" in response:
-                raise RuntimeError(response["error"])
-            return response["result"]
-        raise RuntimeError(f"no response to {method}")
-
-    try:
-        request(
-            1,
-            "initialize",
-            {"clientInfo": {"name": "ct6", "version": "1"}, "capabilities": {"experimentalApi": True}},
-        )
-        for number, kind in enumerate(("skills", "hooks"), 2):
-            row = request(number, kind + "/list", {"cwds": [str(cwd)]})["data"][0]
-            if row["errors"]:
-                raise RuntimeError(row["errors"])
-            yield [item for item in row[kind] if item.get("pluginId") == "architect-team@ct6"]
-    finally:
-        server.terminate()
-        server.wait(timeout=10)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.evals.verify_installation import inspect_plugin
 
 
 def verify(market):

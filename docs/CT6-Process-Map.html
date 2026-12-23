@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CT6 4.3 · Development flow</title>
+<title>CT6 4.4 · Development flow</title>
 <style>
 *{box-sizing:border-box}
 :root{--ink:#142e40;--muted:#425e6c;--line:#c9d7db;--paper:#fff;--green:#08675b;--mint:#e1f4ee;--rust:#913d25;--peach:#fff0e6}
@@ -102,7 +102,7 @@ section:last-child{break-after:auto}footer{margin-top:auto}.steps li{min-height:
  #service .strip{padding:10px 0}#service .box{min-height:107px}
 }
 </style>
-<header><div><span class="mark">CT6 &nbsp; / &nbsp; Development flow &nbsp; · &nbsp; 4.3</span><button id="print">Print all pages</button></div>
+<header><div><span class="mark">CT6 &nbsp; / &nbsp; Development flow &nbsp; · &nbsp; 4.4</span><button id="print">Print all pages</button></div>
 <nav aria-label="Choose a process"></nav><div class="chooser">
 <label for="example">Follow an input</label>
 <select id="example"></select>
@@ -459,7 +459,7 @@ function page(id,name,kicker,title,intro,body){
   const n=String(pages.length+1).padStart(2,"0");
   const section=document.createElement("section");
   section.id=id;
-  section.innerHTML='<div class="mast"><span>Claude Team Six &nbsp; / &nbsp; '+kicker+'</span><span>CT6 &nbsp; 4.3</span></div><h1>'+title+'</h1><p class="intro">'+intro+'</p>'+body+
+  section.innerHTML='<div class="mast"><span>Claude Team Six &nbsp; / &nbsp; '+kicker+'</span><span>CT6 &nbsp; 4.4</span></div><h1>'+title+'</h1><p class="intro">'+intro+'</p>'+body+
     '<footer><span>CT6 &nbsp; / &nbsp; Factory process &nbsp; · &nbsp; '+name+'</span><span>'+n+' &nbsp; / &nbsp; 11</span></footer>';
   document.querySelector("main").append(section);
   const btn=document.createElement("button");
@@ -541,9 +541,9 @@ strip("Optional cloud copy","<p>Explicitly enabled destinations receive redacted
      box("Azure","<p>Monitor Logs Ingestion<br>Approved rule and stream</p>","green")+
      box("Google Cloud","<p>Cloud Logging<br>Selected project and log</p>","green")+'</div>'+
 '<h2>What each check proves</h2>'+
-strip("Package check","<p>"+link("scripts/evals/verify_hosts.py","Both hosts →")+" run disposable projects with simulated skills and measurements. Local checks can run without service access.</p>")+
-strip("Warehouse check","<p>"+link("docs/PLATFORM_VERIFICATION.md","Named profile →")+" plus explicit live mode runs one constant query. Require the expected result from the chosen service. Workload benchmarks are separate.</p>")+
-strip("Cloud check","<p>"+link("docs/CLOUD_VERIFICATION.md","Test destination →")+" plus explicit live mode sends one synthetic event. Confirm its exact ID in the destination before claiming downstream visibility.</p>")+
+strip("Package check","<p>"+link("docs/INSTALLATION_VERIFICATION.md","Installed version →")+" match release files, inspect hook policy and confirm a pre/post tool pair in the same session.</p>")+
+strip("Warehouse check","<p>"+link("docs/PLATFORM_VERIFICATION.md","Named profile →")+" require the current probe ID and exact results for joins, duplicates, nulls and unmatched rows. Benchmark real workloads separately.</p>")+
+strip("Cloud check","<p>"+link("docs/CLOUD_VERIFICATION.md","Test destination →")+" send one synthetic event and read it back by ID. If ingestion is delayed, retry only the lookup.</p>")+
 note("loop","Evidence boundary","A file receipt proves access. An independent review must still judge relevance, current guidance and the quality of the solution."));
 page("library","Shared skills","Reference   /   Optional tools","How the supporting skills connect",
 "The six pipelines share 60 source skills. Each pipeline page shows the skills relevant to its phases. These supporting skills also serve standalone and cross-pipeline work.",
@@ -677,7 +677,7 @@ const examples=[
     "A cloud logging request",
     "service",
     "Keep the local archive → verify the configured test log → enable the authorized exporter.",
-    "An ingestion acknowledgement and downstream visibility are separate checks."
+    "Confirm the probe in the target log. Retry by event ID without another write."
   ]
 ];
 const output=document.getElementById("detail"), example=document.getElementById("example"), picker=document.getElementById("find-skill");
