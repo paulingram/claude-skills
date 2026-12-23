@@ -2,13 +2,36 @@
 
 The gates in `references/phase-8.md` are green; this chapter closes the run.
 
+### Independent final engineering acceptance
+
+After all deliverable edits, documentation updates, archive steps, and tests,
+obtain the independent final engineering audit required by new-contract runs.
+Review the complete integrated diff from the recorded `baseline_sha`, including
+lead-authored work, new files, deletions, and the final documentation/manifest.
+Use the existing master-review tier and the shared
+`platform-engineering-discipline.md` contract: objectives, engineering quality,
+platform context and skill use, performance evidence, independent identities,
+and current artifact bindings. Write the audit under
+`.architect-team/master-review/` and record each reviewer verdict, feedback,
+re-test, and acceptance in the decision trace.
+
+Before commit, push, merge, or final completion, run `$(command -v python3 || command -v python) "${CLAUDE_PLUGIN_ROOT}/hooks/pipeline-completion-audit.py" --check --final`.
+Missing, stale, or failing evidence blocks shipping. Any later artifact change
+or rebase requires refreshed review bindings and affected checks before shipping.
+
+Stage only reviewed files. Follow `git-commit-identity.md` for both
+`git_identity.py git -- commit -m "<message>"` and any authorized
+`git_identity.py git -- push -u origin <current-branch>`. The wrapper checks
+the isolated index and committed tree. On drift, stop and repeat the affected
+tests and independent review before publication.
+
 ### Auto-commit and push at the end of a clean pass
 
 The invoking command (`/architect-team`) sets `AUTO_COMMIT` and `AUTO_PUSH` flags from `$ARGUMENTS` (defaults: both `true`; opt-out via `--no-commit` / `--no-push`). At the end of Phase 8, after the final-statement line is emitted, do this:
 
 If `AUTO_COMMIT = true`:
 
-0. **Run the completion audit FIRST — it gates the commit.** From the repo root, run `$(command -v python3 || command -v python) "${CLAUDE_PLUGIN_ROOT}/hooks/pipeline-completion-audit.py" --check` (the detect-once form; the `python3 … || python …` polyglot double-executed the audit and double-printed the block). This is the same audit the `Stop` hook runs; running it here, before staging anything, converts "clean pass" from the orchestrator's self-assessment into a checked fact. If it exits non-zero, the run is NOT complete (an open SR, a test-failure SR with no diagnostic plan, an unsatisfied editability loop, an unresolved test-completeness debt, a failing master-review audit verdict, a failing **documentation-currency audit** verdict, or a **frontend-impacting slice with no genuine passing E2E verdict** (`_audit_frontend_e2e` — see the frontend-E2E loop-exit gate below) — the worklist the loop keeps closing until empty; there is NO iteration ceiling) — do NOT auto-commit. Resolve every reported violation and re-run the audit, OR pause to collect required owner input per the run-state rules below. Only an exit-0 audit may proceed to step 1. The auto-commit also requires the Phase 7 **master-review audit** AND the Phase 8 **documentation-currency audit** verdicts to be `overall: pass` — `pipeline-completion-audit.py` enforces both: if a `.architect-team/master-review/audit-*.json` or a `.architect-team/documentation-currency/audit-*.json` verdict exists, its latest `overall` must be `pass`, alongside the existing checks.
+0. **Run the completion audit FIRST — it gates the commit.** From the repo root, run `$(command -v python3 || command -v python) "${CLAUDE_PLUGIN_ROOT}/hooks/pipeline-completion-audit.py" --check --final` (the detect-once form; the `python3 … || python …` polyglot double-executed the audit and double-printed the block). This is the same audit the `Stop` hook runs; running it here, before staging anything, converts "clean pass" from the orchestrator's self-assessment into a checked fact. If it exits non-zero, the run is NOT complete (an open SR, a test-failure SR with no diagnostic plan, an unsatisfied editability loop, an unresolved test-completeness debt, a failing master-review audit verdict, a failing **documentation-currency audit** verdict, or a **frontend-impacting slice with no genuine passing E2E verdict** (`_audit_frontend_e2e` — see the frontend-E2E loop-exit gate below) — the worklist the loop keeps closing until empty; there is NO iteration ceiling) — do NOT auto-commit. Resolve every reported violation and re-run the audit, OR pause to collect required owner input per the run-state rules below. Only an exit-0 audit may proceed to step 1. The auto-commit also requires the Phase 7 **master-review audit** AND the Phase 8 **documentation-currency audit** verdicts to be `overall: pass` — `pipeline-completion-audit.py` enforces both: if a `.architect-team/master-review/audit-*.json` or a `.architect-team/documentation-currency/audit-*.json` verdict exists, its latest `overall` must be `pass`, alongside the existing checks.
 1. `git -C <repo-root> status --porcelain` — enumerate what changed during the run.
 2. Identify the pipeline's working set: every file under `openspec/changes/<change-name>/`, every CODEBASE_MAP / ROUTE_MAP / DESIGN_MAP / INTEGRATION_MAP touched, every file referenced in any review-gate evidence's `files_changed`, and any test files added. Do NOT use `git add -A` — explicitly enumerate.
 3. `git -C <repo-root> add <enumerated-files>`.
@@ -36,7 +59,7 @@ If `AUTO_COMMIT = true`:
    it does NOT change mid-run.
 
 4b. **Default-branch guard — decide the target branch BEFORE committing.** Run `git -C <repo-root> rev-parse --abbrev-ref HEAD`. If the current branch is `main` or `master` AND `--allow-push-to-default` was NOT passed: the pipeline does NOT commit unreviewed work straight onto a default branch. Create and check out a feature branch first — `git -C <repo-root> checkout -b architect-team/<change-name>` — so the commit (step 5) and push (steps 6-8) land there, and the final report tells the user the work is on `architect-team/<change-name>` awaiting their review + a PR. If the current branch is NOT a default branch, OR `--allow-push-to-default` was passed, commit on the current branch as-is.
-5. Commit AS THE RECORDED PERSON (`common-pipeline-conventions` `## Git commit identity discipline (v3.67.0)`; the identity was resolved, and on first use asked, at the front door into `<main-worktree>/.architect-team/git-identity.json`): `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/git_identity.py" --cwd <repo-root> git -- -C <repo-root> commit -m "<message>"` (the wrapper injects `-c user.name= -c user.email=` from the record and REFUSES when there is none), or the explicit pair `git -C <repo-root> -c user.name="<name>" -c user.email="<email>" commit -m "<message>"` read from `git_identity.py status --json`; never ambient git config alone, never a hardcoded author (`skills/common-pipeline-conventions/references/git-commit-identity.md`).
+5. Commit AS THE RECORDED PERSON (`common-pipeline-conventions` `## Git commit identity discipline (v3.67.0)`; the identity was resolved, and on first use asked, at the front door into `<main-worktree>/.architect-team/git-identity.json`): `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/git_identity.py" --cwd <repo-root> git -- -C <repo-root> commit -m "<message>"` (the wrapper injects `-c user.name= -c user.email=` from the record and REFUSES when there is none); never ambient git config alone, never a hardcoded author (`skills/common-pipeline-conventions/references/git-commit-identity.md`).
 5b. **Immediately after the commit succeeds**, the orchestrator emits a `git_commit` notification (best-effort; see `## Notifications`), passing `--commit` with the new commit SHA. It invokes the notifier from the target project's root and proceeds immediately:
 
    ```bash
@@ -48,7 +71,7 @@ If `AUTO_COMMIT = true`:
 If `AUTO_PUSH = true` (and the commit succeeded):
 
 6. `git -C <repo-root> rev-parse --abbrev-ref HEAD` to get the branch the commit landed on (the current branch, or the `architect-team/<change-name>` branch created by step 4b).
-7. `git -C <repo-root> push -u origin <that-branch>` — push it to its upstream (`-u` so a freshly-created feature branch gets its upstream set).
+7. `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/git_identity.py" --cwd <repo-root> git -- push -u origin <that-branch>` — push it to its upstream (`-u` so a freshly-created feature branch gets its upstream set).
 8. Capture the commit SHA and the push range (e.g., `abc1234..def5678`); add them to the final user-facing report. If the commit went to an `architect-team/<change-name>` feature branch (step 4b's default-branch guard), the report MUST tell the user the work is on that branch and recommend opening a PR — do NOT let unreviewed pipeline output sit silently on a default branch.
 
 If `AUTO_COMMIT = false`: skip steps 1-8 entirely. Mention in the final report that changes were left uncommitted at the user's request.

@@ -20,7 +20,7 @@ After the deploy-mandate gate, run the `verify-no-unilateral-override` Layer 3 t
 
 After the override meta-gate and before commit + push, walk `<workspace>/.architect-team/declared-gates.json`: every entry the run appended when it named a ship / deploy / merge condition must carry `satisfied_at` and an `evidence_path` that exists and is non-empty. An unsatisfied entry blocks the commit — run the named check, capture its output, append the satisfaction fields. Absent registry is fail-open. A bug-fix run declares these often ("this ships once the QA replay is green against the deployed dev URL"), so the registry is where that promise is kept rather than remembered. `_audit_declared_gates` in `pipeline-completion-audit.py` enforces it at the same gate that already blocks the commit. Canonical rule: `common-pipeline-conventions` `## Declared-gates discipline (v3.47.0)`.
 
-The B8 commit (and any auto-merge) is authored as the checkout's RECORDED person per `common-pipeline-conventions` `## Git commit identity discipline (v3.67.0)` — the `git_identity.py git --` wrapper or the explicit `-c user.name= -c user.email=` pair from `.architect-team/git-identity.json`; never a hardcoded author, never ambient git config alone.
+The B8 commit (and any auto-merge) is authored as the checkout's RECORDED person per `common-pipeline-conventions` `## Git commit identity discipline (v3.67.0)` — the `git_identity.py git --` wrapper; never a hardcoded author, never ambient git config alone.
 
 Same flow as `architect-team-pipeline` Phase 8 — **documentation-currency gate first** (the `doc-updater` agent dispatch + the `system-architect` Documentation Currency Audit + the commit-blocking gate, per v0.9.23 — same dispatch, same audit, same enforcement as the main pipeline), then completion audit gate, default-branch guard (the work lands on `architect-team/<bug-slug>` feature branch unless `--allow-push-to-default`), commit with the standard message template, push to the feature branch, recommend a PR. **Auto-merge to main (v3.7.0):** when `AUTO_MERGE_MAIN = true` (the default; `--no-auto-merge` opts out) AND the completion audit passed AND the commit landed on `architect-team/<bug-slug>`, after the push call `merge_branch_to_main_and_prune('architect-team/<bug-slug>', '${WORKTREE_PATH}', push=<AUTO_PUSH>)` via the polyglot Python (same invocation as `architect-team-pipeline` Phase 8's `### Auto-merge to main` section; run from the MAIN checkout). On `reason: "merged-and-pruned"` report merged + pruned (branch deleted local + remote, worktree removed) and SKIP the finalize step below. On `conflict: true` fall back to the feature-branch + PR-recommend path + the finalize step below. On `reason: "push-rejected"` (branch protection) STOP + report, never force. When `--no-auto-merge`, skip this and run the finalize step below verbatim. Per `common-pipeline-conventions` `## Auto-merge-to-main discipline (v3.7.0)`. **End-of-run worktree finalize (v3.6.0):** after the push (and the v3.7.0 auto-merge step when it did NOT already prune the worktree) and before the auto-compact prompt — when this run created a worktree — call `finalize_run_worktree(Path('${WORKTREE_PATH}'))` via the polyglot Python pattern (same invocation as `architect-team-pipeline` Phase 8's `### End-of-run worktree finalize` section): it removes the worktree + branch if the branch is merged into `origin/main`, otherwise leaves the folder and returns a `warning` the orchestrator prints verbatim. Unmerged work is never auto-deleted. Auto-compact prompt at the very end (unless `--no-compact`).
 
@@ -32,7 +32,30 @@ Same flow as `architect-team-pipeline` Phase 8 — **documentation-currency gate
 2. **Audit — the Lead creates a `system-architect` task** in Documentation Currency Audit mode (teams mode) OR dispatches the `system-architect` subagent in that mode (subagents mode). Unchanged from v0.9.15. Independent verification.
 3. **Gate.** `pipeline-completion-audit.py` blocks the commit until the audit verdict is `overall: pass` — same enforcement as the main pipeline.
 
-The completion audit verifies the bug-fix loop closed cleanly — every iteration's SR resolved, the final QA-replay verdict is `bug-resolved`, the master-review audit verdict at B7 (if any) is `pass`, the doc-currency audit verdict is `pass`, no escalation marker pending.
+The completion audit verifies the bug-fix loop closed cleanly — every iteration's SR resolved, the final QA-replay verdict is `bug-resolved`, the master-review audit verdict at B7 is `pass` (required for new-contract runs; legacy runs retain their existing optional-audit behavior), the doc-currency audit verdict is `pass`, no escalation marker pending.
+
+### Independent final engineering acceptance
+
+After all deliverable edits, documentation updates, archive steps, and tests,
+obtain the independent final engineering audit required by new-contract runs.
+Review the complete integrated diff from the recorded `baseline_sha`, including
+lead-authored work, new files, deletions, and the final documentation/manifest.
+Use the existing master-review tier and the shared
+`platform-engineering-discipline.md` contract: objectives, engineering quality,
+platform context and skill use, performance evidence, independent identities,
+and current artifact bindings. Write the audit under
+`.architect-team/master-review/` and record each reviewer verdict, feedback,
+re-test, and acceptance in the decision trace.
+
+Before commit, push, merge, or final completion, run `$(command -v python3 || command -v python) "${CLAUDE_PLUGIN_ROOT}/hooks/pipeline-completion-audit.py" --check --final`.
+Missing, stale, or failing evidence blocks shipping. Any later artifact change
+or rebase requires refreshed review bindings and affected checks before shipping.
+
+Stage only reviewed files. Follow `git-commit-identity.md` for both
+`git_identity.py git -- commit -m "<message>"` and any authorized
+`git_identity.py git -- push -u origin <current-branch>`. The wrapper checks
+the isolated index and committed tree. On drift, stop and repeat the affected
+tests and independent review before publication.
 
 The commit message format:
 

@@ -53,7 +53,7 @@ Injection happens at the **lane** level, not in the agents. The agent-boilerplat
 
 ## Warn and degrade — never silently
 
-**When the project is Bauplan-shaped but the plugin is absent, the run degrades and SAYS SO.** Proceed on the generic CT6 path, and name the missed capability plus its remediation (`/plugin marketplace add BauplanLabs/bauplan-skills`, then `/plugin install bauplan@bauplan-skills`) in the run report. Silence is the failure — a degraded run that reads like a correctly-scoped one is exactly the honest-boundary violation this stack exists to prevent.
+**When the project is Bauplan-shaped but the plugin is absent, the run degrades and SAYS SO.** Proceed on the generic CT6 process path while preserving Bauplan's platform semantics through current official, version-appropriate guidance. Record the unavailable skill, inspected sources, compatibility evidence, and unresolved constraints; do not treat absence as permission to use an incompatible generic implementation. Name the missed capability plus its remediation (`/plugin marketplace add BauplanLabs/bauplan-skills`, then `/plugin install bauplan@bauplan-skills`) in the run report. Silence is the failure — a degraded run that reads like a correctly-scoped one is exactly the honest-boundary violation this stack exists to prevent.
 
 The lakehouse safety context still reaches the target project on this path: its guidance block keys on the project marker rather than on plugin presence (`scripts/setup/guidance_blocks.py`), precisely because those rules matter most when the plugin that would otherwise enforce them is missing.
 

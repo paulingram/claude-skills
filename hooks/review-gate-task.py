@@ -43,6 +43,7 @@ from review_evidence_schema import (
     safe_id,
     unusable_evidence_entry_reason,
     validate_evidence,
+    record_review_outcome,
 )
 
 # v3.47.0 — the run-continuity substrate backs the completion-status gate below
@@ -547,6 +548,7 @@ def main() -> int:
         return 0
 
     if safe_id(str(task_id)) is None:
+        record_review_outcome(Path.cwd(), accepted=False, summary="Rejected an invalid task identity", task_id=str(task_id))
         print(
             f"review-gate-task: blocking task completion: task_id {task_id!r} contains "
             f"path-traversal characters and was rejected.",
@@ -561,6 +563,7 @@ def main() -> int:
         # docstring for the three preconditions and the fail-open directions).
         block = _unmanifested_task_block(str(task_id), Path.cwd(), payload)
         if block:
+            record_review_outcome(Path.cwd(), accepted=False, summary="Task completion lacks registered review evidence", task_id=str(task_id), gaps=[block])
             print(block, file=sys.stderr)
             return 2
         return 0
@@ -572,10 +575,12 @@ def main() -> int:
         Path.cwd(), str(task_id), subject
     )
     if collision_block:
+        record_review_outcome(Path.cwd(), accepted=False, summary="Task review evidence belongs to another task", task_id=str(task_id), gaps=[collision_block])
         print(collision_block, file=sys.stderr)
         return 2
     if evidence_path is None:
         missing = Path.cwd() / ".architect-team" / "reviews" / f"{task_id}.json"
+        record_review_outcome(Path.cwd(), accepted=False, summary="Task review evidence is missing", task_id=str(task_id), evidence_refs=[str(missing)])
         print(
             f"review-gate-task: blocking task completion (task_id={task_id}): "
             f"missing review evidence at {missing}. "
@@ -589,12 +594,14 @@ def main() -> int:
     try:
         evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as e:
+        record_review_outcome(Path.cwd(), accepted=False, summary="Task review evidence is invalid JSON", task_id=str(task_id), evidence_refs=[str(evidence_path)])
         print(
             f"review-gate-task: blocking task {task_id}: evidence at {evidence_path} is not valid JSON: {e}",
             file=sys.stderr,
         )
         return 2
     except OSError as e:
+        record_review_outcome(Path.cwd(), accepted=False, summary="Task review evidence could not be read", task_id=str(task_id), evidence_refs=[str(evidence_path)])
         # (A9 review-remediation) A Windows sharing-violation (the evidence file
         # open in another process) raises OSError on read_text. Previously this
         # propagated -> exit 1 -> the gate was silently skipped. A gate that
@@ -608,6 +615,7 @@ def main() -> int:
         return 2
 
     if not isinstance(evidence, dict):
+        record_review_outcome(Path.cwd(), accepted=False, summary="Task review evidence has an invalid shape", task_id=str(task_id), evidence_refs=[str(evidence_path)])
         # Valid JSON, wrong shape (a top-level array / string / number). The
         # validator assumes a mapping; without this the shape error surfaced as
         # an AttributeError below.
@@ -621,8 +629,9 @@ def main() -> int:
         return 2
 
     try:
-        gaps = validate_evidence(evidence)
+        gaps = validate_evidence(evidence, workspace=Path.cwd())
     except Exception as e:
+        record_review_outcome(Path.cwd(), accepted=False, summary="Task review validation could not complete", task_id=str(task_id), evidence_refs=[str(evidence_path)], gaps=[type(e).__name__])
         # (B1, v3.47.0 adversarial remediation) The A9 promise above covers a
         # gate that cannot READ its evidence; this extends it to one that cannot
         # EVALUATE it. An exception used to escape main(), exit the hook 1, and
@@ -638,6 +647,12 @@ def main() -> int:
         )
         return 2
 
+    reviewer = evidence.get("independent_review")
+    record_review_outcome(
+        Path.cwd(), accepted=not gaps, summary="Task review evidence evaluated",
+        task_id=str(task_id), evidence_refs=[str(evidence_path)], gaps=gaps,
+        reviewer=reviewer.get("reviewer") if isinstance(reviewer, dict) else None,
+    )
     if gaps:
         print(
             f"review-gate-task: blocking task {task_id}: review evidence has gaps: "

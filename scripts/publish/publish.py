@@ -416,13 +416,27 @@ def _emit_publish(result: Dict[str, Any]) -> None:
         _print(f"  - {line}")
 
 
+class _PageCommand(argparse.ArgumentParser):
+    """Keep existing URL-safe page IDs distinct from revoke options."""
+
+    def parse_known_args(self, args=None, namespace=None):
+        if self.get_default("cmd") == "revoke" and args and "--" not in args:
+            # Only revoke has this positional argument and no value-taking
+            # options. Keep every flag visible to argparse, including errors.
+            width = (TOKEN_BYTES * 8 + 5) // 6
+            ids = [s for s in args if len(s) == width and re.fullmatch(r"-[A-Za-z0-9_-]+", s)]
+            if ids:
+                args = [s for s in args if s not in ids] + ["--", *ids]
+        return super().parse_known_args(args, namespace)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Publish a self-contained HTML page (claude mode "
                                                  "or a private URL).")
     parser.add_argument("--home", default=None, help="override ~ (the registry/server root)")
     parser.add_argument("--project-root", default=None, help="the workspace (default: cwd)")
     parser.add_argument("--json", action="store_true", default=False)
-    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub = parser.add_subparsers(dest="cmd", required=True, parser_class=_PageCommand)
 
     def _sub(name: str, help_text: str) -> argparse.ArgumentParser:
         p = sub.add_parser(name, help=help_text)
@@ -439,6 +453,7 @@ def build_parser() -> argparse.ArgumentParser:
     pub.add_argument("--force", action="store_true", help="publish despite contract errors "
                                                          "(never despite a secret-like string)")
     rev = _sub("revoke", "Revoke a token.")
+    rev.set_defaults(cmd="revoke")
     rev.add_argument("token")
     _sub("list", "List recorded tokens with status.")
     _sub("serve-status", "Local-port server status.")

@@ -14,14 +14,23 @@ the script's own directory is `sys.path[0]`, so a sibling module resolves.
 """
 from __future__ import annotations
 
+import hashlib
+import json
+import os
+import re
+import sys
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 # The frontend-impact detector (v3.44.0). Dual-import so this module works both
 # as a sibling script (hook run as `python3 <hooks-dir>/x.py`) and as a package
 # import (`hooks.review_evidence_schema`).
 try:  # package import (tests, orchestrator)
+    from hooks import platform_evidence
     from hooks.frontend_impact import changed_files_touch_frontend
 except ImportError:  # sibling-script import (hook execution)
+    import platform_evidence
     from frontend_impact import changed_files_touch_frontend
 
 # Evidence schema v7 (v2.0.0 added the six required Verified Agent Output
@@ -46,6 +55,286 @@ except ImportError:  # sibling-script import (hook execution)
 # CHANGELOG and skills/verified-agent-output/SKILL.md — runs in flight at the
 # v2.0.0 upgrade must re-spawn their teammates against v7.
 SCHEMA_VERSION = 7
+
+# Additive policy contract, separate from the historical evidence schema.
+# New runs are stamped by run_continuity.engage_marker; resumed historical
+# active markers stay unversioned. A producer cannot opt a new run out by
+# omitting its engineering_review block.
+ENGINEERING_REVIEW_CONTRACT = 1
+
+
+def _record_review_trace(workspace: Path | str, **fields: Any) -> None:
+    """Keep lazy trace-adapter failures visible without changing any gate."""
+    try:
+        try:
+            from hooks.decision_trace import best_effort_record
+        except ImportError:  # bare hook-script invocation
+            from decision_trace import best_effort_record
+        best_effort_record(workspace, **fields)
+    except Exception:
+        # Logging is observational. A missing adapter or a failed export must
+        # never relax a review result or hold otherwise valid engineering work.
+        print("decision_trace: trace_unavailable; operational review trace was not recorded; engineering gates remain active.",
+              file=sys.stderr)
+
+
+def record_review_outcome(workspace: Path | str, *, accepted: bool, summary: str,
+                          task_id: str | None = None, reviewer: str | None = None,
+                          evidence_refs: list[str] | None = None,
+                          gaps: list[str] | None = None, scope: str = "task",
+                          content_excerpt: str = "", source: str = "review-gate") -> None:
+    """Record the gate's observed decision; trace failure never changes it."""
+    _record_review_trace(
+        workspace, event_type="review.result", summary=summary,
+        outcome="accepted" if accepted else "rejected", task_id=task_id,
+        agent_id=reviewer, evidence_refs=evidence_refs or [],
+        rationale="; ".join(gaps or []), content_excerpt=content_excerpt,
+        metadata={"source": source, "scope": scope,
+                  "verdict": "pass" if accepted else "fail"},
+    )
+
+
+def record_review_observation(workspace: Path | str, *, event_type: str,
+                              summary: str, content_excerpt: str,
+                              evidence_refs: list[str], scope: str) -> None:
+    """Record feedback/results retained in history, without inventing identity."""
+    _record_review_trace(
+        workspace, event_type=event_type, summary=summary, outcome="observed",
+        content_excerpt=content_excerpt, evidence_refs=evidence_refs,
+        metadata={"source": "convergence-history", "scope": scope, "agent_identity": "unknown"},
+    )
+
+
+def engineering_contract_status(workspace: Path | str | None) -> tuple[bool, list[str]]:
+    """Read the run's policy version without treating a malformed one as legacy.
+
+    Absence is the explicit historical-run compatibility boundary. The files
+    are workspace state, not a tamper-proof identity or authorization store.
+    """
+    if workspace is None:
+        return False, []
+    path = Path(workspace) / ".architect-team" / "active-run.json"
+    if not path.exists():
+        return False, []
+    try:
+        marker = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return False, [f"engineering_review_contract: cannot read active-run marker ({exc})"]
+    if not isinstance(marker, dict):
+        return False, ["engineering_review_contract: active-run marker must be an object"]
+    if "engineering_review_contract" not in marker:
+        if "engineering_intake" in marker:
+            return False, ["bound engineering intake is missing its engineering_review_contract"]
+        return False, []
+    version = marker["engineering_review_contract"]
+    if type(version) is not int or version != ENGINEERING_REVIEW_CONTRACT:
+        return False, [f"engineering_review_contract={version!r} is unsupported; expected 1, never downgrade to legacy"]
+    return True, []
+
+
+def _nonempty(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _resolved(value: Any) -> bool:
+    return _nonempty(value) and value.strip().casefold() not in {
+        "unknown", "unverified", "latest", "n/a", "none", "unspecified", "tbd",
+        "not verified", "not checked", "not applicable", "unavailable",
+    }
+
+
+def _evidence_list(value: Any) -> bool:
+    return isinstance(value, list) and bool(value) and all(_nonempty(item) for item in value)
+
+
+def _review_artifact_path(value: Any) -> str | None:
+    if not _nonempty(value):
+        return None
+    normalized = value.replace("\\", "/")
+    if normalized.startswith("/") or re.match(r"^[A-Za-z]:", normalized):
+        return None
+    parts = normalized.split("/")
+    if any(part in {"", ".", ".."} for part in parts):
+        return None
+    return normalized
+
+
+def _validate_artifacts(artifacts: Any, workspace: Path | str | None,
+                        required_artifacts: list[str] | None) -> list[str]:
+    gaps: list[str] = []
+    if not isinstance(artifacts, list) or not artifacts:
+        return ["engineering_review.artifacts must bind the reviewed files"]
+    bound: set[str] = set()
+    try:
+        root = Path(workspace).resolve() if workspace is not None else None
+    except (OSError, ValueError, RuntimeError) as exc:
+        return [f"engineering_review.artifacts cannot resolve workspace ({exc})"]
+    for item in artifacts:
+        path = _review_artifact_path(item.get("path")) if isinstance(item, dict) else None
+        if path is None:
+            gaps.append("engineering_review.artifacts requires a workspace-relative file path")
+            continue
+        if path in bound:
+            gaps.append(f"engineering_review.artifacts duplicates {path}")
+        bound.add(path)
+        deleted = item.get("deleted", False)
+        if type(deleted) is not bool:
+            gaps.append(f"engineering_review.artifacts {path}: deleted must be boolean")
+            continue
+        digest = item.get("sha256")
+        if not deleted and (not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+            gaps.append(f"engineering_review.artifacts {path}: requires a SHA256 of reviewed bytes")
+            continue
+        if deleted and digest is not None:
+            gaps.append(f"engineering_review.artifacts {path}: deleted entries cannot claim current bytes")
+            continue
+        if root is None:
+            gaps.append(f"engineering_review.artifacts {path}: workspace required to verify current bytes")
+            continue
+        target = root / path
+        mode = item.get("mode", "100644")
+        try:
+            if not target.resolve().is_relative_to(root):
+                gaps.append(f"engineering_review.artifacts {path}: outside workspace")
+            elif deleted:
+                if target.exists() or target.is_symlink():
+                    gaps.append(f"engineering_review.artifacts {path}: claimed deleted but still exists")
+            elif target.is_symlink():
+                link = os.fsencode(os.readlink(target))
+                if mode != "120000" or hashlib.sha256(link).hexdigest() != digest:
+                    gaps.append(f"engineering_review.artifacts {path}: stale symlink or missing mode 120000")
+            elif not target.is_file():
+                gaps.append(f"engineering_review.artifacts {path}: reviewed file is missing")
+            elif mode not in ("100644", "100755") or (
+                    os.name != "nt" and (mode == "100755") != bool(target.stat().st_mode & 0o100)):
+                gaps.append(f"engineering_review.artifacts {path}: reviewed mode differs from current file")
+            else:
+                checksum = hashlib.sha256()
+                with target.open("rb") as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        checksum.update(chunk)
+                if checksum.hexdigest() != digest:
+                    gaps.append(f"engineering_review.artifacts {path}: stale review; bytes changed since review")
+        except (OSError, ValueError, RuntimeError) as exc:
+            gaps.append(f"engineering_review.artifacts {path}: cannot verify ({exc})")
+    for required in required_artifacts or []:
+        path = _review_artifact_path(required)
+        if path is None or path not in bound:
+            gaps.append(f"engineering_review.artifacts does not cover changed file {required!r}")
+    return gaps
+
+
+def validate_engineering_review(review: Any, *, workspace: Path | str | None = None,
+                                expected_producer: str | None = None,
+                                expected_reviewer: str | None = None,
+                                task_id: str | None = None,
+                                required_artifacts: list[str] | None = None) -> list[str]:
+    """Validate review evidence and current bytes, not the truth of judgment.
+
+    A human/independent reviewer evaluates platform suitability, source
+    authority, objective coverage and code quality. This function ensures that
+    every dimension is addressed with evidence, never only a pass count.
+    """
+    if not isinstance(review, dict):
+        return ["engineering_review must be an object with the required review dimensions"]
+    gaps: list[str] = []
+    if type(review.get("version")) is not int or review["version"] != ENGINEERING_REVIEW_CONTRACT:
+        gaps.append("engineering_review.version must be 1")
+    reviewer, producers = review.get("reviewer"), review.get("producers")
+    if not _nonempty(reviewer):
+        gaps.append("engineering_review.reviewer must identify the independent checker")
+    if not _evidence_list(producers):
+        gaps.append("engineering_review.producers must identify every producer, including the lead")
+    else:
+        normalized = {producer.strip() for producer in producers}
+        if _nonempty(reviewer) and reviewer.strip().casefold() in {name.casefold() for name in normalized}:
+            gaps.append("engineering_review.reviewer is a producer; independent review required")
+        if expected_producer and expected_producer.strip() not in normalized:
+            gaps.append(f"engineering_review.producers omits producer {expected_producer!r}")
+    if expected_reviewer and reviewer != expected_reviewer:
+        gaps.append("engineering_review.reviewer differs from independent_review.reviewer")
+    gaps += _validate_artifacts(review.get("artifacts"), workspace, required_artifacts)
+
+    objectives = review.get("objectives")
+    if not isinstance(objectives, list) or not objectives:
+        gaps.append("engineering_review.objectives must map acceptance criteria to evidence")
+    else:
+        for objective in objectives:
+            if (not isinstance(objective, dict) or not _nonempty(objective.get("criterion"))
+                    or objective.get("verdict") != "pass" or not _evidence_list(objective.get("evidence"))):
+                gaps.append("engineering_review.objectives requires criterion, pass verdict and inspected/executed evidence")
+    for dimension in ("quality", "platform"):
+        value = review.get(dimension)
+        if (not isinstance(value, dict) or value.get("verdict") != "pass"
+                or not _evidence_list(value.get("evidence"))):
+            gaps.append(f"engineering_review.{dimension} requires a passing verdict and substantive evidence")
+
+    platform = review.get("platform")
+    contexts = platform.get("contexts") if isinstance(platform, dict) else None
+    if not isinstance(contexts, list) or not contexts:
+        gaps.append("engineering_review.platform.contexts must identify the affected execution surfaces")
+    else:
+        for context in contexts:
+            if not isinstance(context, dict):
+                gaps.append("engineering_review.platform.contexts entries must be objects")
+                continue
+            for field in ("platform", "execution_surface", "version", "skill_note"):
+                if not _nonempty(context.get(field)):
+                    gaps.append(f"engineering_review.platform.contexts requires {field}")
+            if _nonempty(context.get("version")) and not _resolved(context["version"]):
+                gaps.append("engineering_review.platform.version must identify the actual runtime, not an unresolved placeholder")
+            if not _evidence_list(context.get("version_evidence")):
+                gaps.append("engineering_review.platform.contexts requires version_evidence")
+            if not _evidence_list(context.get("constraints")):
+                gaps.append("engineering_review.platform.contexts requires constraints")
+            status, skills = context.get("skill_status"), context.get("skills")
+            if status not in ("used", "unavailable", "not-applicable"):
+                gaps.append("engineering_review.platform.contexts has invalid skill_status")
+            if not isinstance(skills, list) or (status == "used" and not skills):
+                gaps.append("engineering_review.platform.contexts requires skills read when skill_status is used")
+            elif isinstance(skills, list):
+                if status != "used" and skills:
+                    gaps.append("engineering_review.platform.contexts skills conflict with skill_status")
+                for skill in skills:
+                    for field in ("name", "source", "read_evidence"):
+                        if not isinstance(skill, dict) or not _nonempty(skill.get(field)):
+                            gaps.append(f"engineering_review.platform.skills requires {field}")
+            sources = context.get("sources")
+            if not isinstance(sources, list) or not sources:
+                gaps.append("engineering_review.platform.contexts requires current official sources/help checks")
+            else:
+                for source in sources:
+                    for field in ("reference", "checked_at", "compatibility"):
+                        if not isinstance(source, dict) or not _resolved(source.get(field)):
+                            gaps.append(f"engineering_review.platform.sources requires {field}")
+                    if isinstance(source, dict) and _nonempty(source.get("checked_at")):
+                        try:
+                            timestamp = datetime.fromisoformat(source["checked_at"].replace("Z", "+00:00"))
+                            if timestamp.tzinfo is None:
+                                raise ValueError("timezone required")
+                        except ValueError:
+                            gaps.append("engineering_review.platform.sources.checked_at requires an ISO timestamp with timezone")
+            deviations = context.get("deviations")
+            if not isinstance(deviations, list):
+                gaps.append("engineering_review.platform.contexts requires deviations (empty when none)")
+            else:
+                for deviation in deviations:
+                    if (not isinstance(deviation, dict) or not _nonempty(deviation.get("reason"))
+                            or not _nonempty(deviation.get("evidence"))):
+                        gaps.append("engineering_review.platform.deviations requires reason and evidence")
+    performance = review.get("performance")
+    if not isinstance(performance, dict):
+        gaps.append("engineering_review.performance must state measured, unmeasured or not-applicable")
+    else:
+        if performance.get("status") not in ("measured", "unmeasured", "not-applicable"):
+            gaps.append("engineering_review.performance.status must be measured, unmeasured or not-applicable")
+        if not _evidence_list(performance.get("evidence")):
+            gaps.append("engineering_review.performance requires evidence or a reason why no speedup is claimed")
+        if performance.get("quality_preserved") is not True:
+            gaps.append("engineering_review.performance.quality_preserved must be true; speed cannot excuse quality or platform regressions")
+    if not gaps and workspace is not None:
+        gaps += platform_evidence.validate(Path(workspace), review, task_id)
+    return gaps
 
 REQUIRED_EVIDENCE_FIELDS = {
     "task_id",
@@ -329,7 +618,7 @@ def unusable_evidence_entry_reason(value: Any) -> str | None:
     return None
 
 
-def validate_evidence(evidence: dict[str, Any]) -> list[str]:
+def validate_evidence(evidence: dict[str, Any], *, workspace: Path | str | None = None) -> list[str]:
     """Return a list of human-readable gap descriptions for a review-evidence
     dict. An empty list means the evidence is structurally valid.
 
@@ -342,7 +631,19 @@ def validate_evidence(evidence: dict[str, Any]) -> list[str]:
     checker. The deeper end-of-run cross-checks live in
     `pipeline-completion-audit.py`.
     """
-    gaps: list[str] = []
+    if not isinstance(evidence, dict):
+        return ["review evidence must be an object"]
+    required, gaps = engineering_contract_status(workspace)
+    independent = evidence.get("independent_review")
+    engineering = independent.get("engineering_review") if isinstance(independent, dict) else None
+    if required or (isinstance(independent, dict) and "engineering_review" in independent):
+        gaps += validate_engineering_review(
+            engineering, workspace=workspace,
+            task_id=evidence.get("task_id"),
+            expected_producer=evidence.get("teammate") if _nonempty(evidence.get("teammate")) else None,
+            expected_reviewer=independent.get("reviewer") if isinstance(independent, dict) and _nonempty(independent.get("reviewer")) else None,
+            required_artifacts=evidence.get("files_changed") if isinstance(evidence.get("files_changed"), list) else None,
+        )
     missing = REQUIRED_EVIDENCE_FIELDS - evidence.keys()
     if missing:
         gaps.append(f"missing fields: {sorted(missing)}")

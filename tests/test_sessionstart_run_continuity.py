@@ -26,6 +26,8 @@ def _load_module():
 
 def _run(payload: dict | str, env_extra: dict | None = None) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    # Exercise continuity in isolation from the independent missing-task-tools warning.
+    env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] = "1"
     env.pop(rc.DISABLE_ENV, None)
     if env_extra:
         env.update(env_extra)

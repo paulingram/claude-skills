@@ -6,6 +6,8 @@ Read the chapter for a phase before its first tool call; `verify-required-reads`
 
 | Before | Read | You will know |
 |---|---|---|
+| always | `skills/common-pipeline-conventions/references/platform-engineering-discipline.md` | the platform context and four engineering dimensions required of lead and worker output |
+| always | `skills/common-pipeline-conventions/references/decision-trace.md` | how assignments, results, feedback, acceptance, reviews, and tests are linked in the local trace |
 | always | `skills/team-spawning-and-review-gates/references/non-overlapping-file-scopes.md` | the full text of Non-overlapping file scopes |
 | always | `skills/team-spawning-and-review-gates/references/cdlg-overlap-shared-callees-not-just-shared-files-lineage-ro.md` | the full text of CDLG overlap |
 | always | `skills/team-spawning-and-review-gates/references/canonical-front-back-traversal-lineage-roadmap-p4-req-cdl-09.md` | the full text of Canonical front→back traversal |

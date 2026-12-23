@@ -10,6 +10,7 @@ The formal per-version log is [`CHANGELOG.md`](../CHANGELOG.md); this file is th
 
 Every release, newest first — the one-line index the README used to carry. Full detail for each is in the per-release sections below and in [`CHANGELOG.md`](../CHANGELOG.md).
 
+- `v4.2.0` — platform review and operational evidence
 - `v4.1.7` — deletion-guard-heredoc-programs
 - `v4.1.6` — deletion-guard-python-ast
 - `v4.1.5` — deletion-guard-branches
@@ -185,6 +186,14 @@ Every release, newest first — the one-line index the README used to carry. Ful
 █▓▒░  ◆  NEW IN v4.1.7  ◆  ░▒▓█
 ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
 ```
+
+### v4.2.0 — Platform review and operational evidence
+
+The factory now uses supplied platform skills and checks current guidance against the deployed runtime. The lead binds objectives at intake. Independent reviewers check the same objectives, changed files, engineering quality and platform fit. A speed target requires comparable measurements and a correctness check.
+
+The local decision history connects questions, answers, agent returns, corrections, test results and acceptance. Worktrees inherit project logging choices. Archived events can reach configured AWS, Azure or GCP destinations through the explicit exporter. Runtime data stays out of product commits.
+
+Final delivery reconciles individual verdicts and verifies the Git tree that will ship. Both host packages use the same checks. The [process map](CT6-Process-Map.html) follows six routes across the shared skills.
 
 ### v4.1.7 — deletion-guard-heredoc-programs: a heredoc is a program only when an interpreter runs it
 

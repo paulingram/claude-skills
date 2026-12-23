@@ -1,0 +1,50 @@
+{
+  "bracket_closes": true,
+  "command": "python -m pytest -q",
+  "counts": {
+    "failed": 0,
+    "passed": 9400,
+    "skipped": 2
+  },
+  "counts_parsed": true,
+  "digest_algorithm": "sha256-16",
+  "environment": {
+    "PYTHONUTF8": null,
+    "platform": "linux",
+    "python": "3.12.16"
+  },
+  "exit_code": 0,
+  "label": "v4.2.0",
+  "machine_bound": "Machine-bound: five committed tests hard-require gitignored .architect-team/ fixtures and one skips without the local .architect-team-deploy.json, so a fresh clone does not reproduce this count. This figure describes THIS machine's checkout, not the repository.",
+  "provenance": "measured",
+  "provisional": false,
+  "release_context": "Fresh Git clone of the measured revision, no prior runtime or deployment files. The generic machine_bound caveat is inherited from the measurement utility. The checkout path is relative for privacy. Counts, digests and timestamps are unchanged.",
+  "release_label": true,
+  "repo_root": ".",
+  "result_tail": "9400 passed, 2 skipped in 214.07s (0:03:34)",
+  "schema": "suite-measurement/v1",
+  "suite_green": true,
+  "timestamp": "2026-12-23T00:49:11Z",
+  "tree_dirty": false,
+  "tree_state": {
+    "after": "5dd943f13bb52e7f",
+    "before": "5dd943f13bb52e7f",
+    "components_after": {
+      "diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "head": "2a3eaffcf2035352ff735f9d925fbb88e0c08244",
+      "untracked_count": 0,
+      "untracked_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "components_before": {
+      "diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "head": "2a3eaffcf2035352ff735f9d925fbb88e0c08244",
+      "untracked_count": 0,
+      "untracked_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "head": "2a3eaffcf2035352ff735f9d925fbb88e0c08244",
+    "source": "git",
+    "source_digest": "27f2a6386cc27e57"
+  },
+  "verdict": "measured-clean",
+  "violations": []
+}

@@ -11,8 +11,13 @@ At pipeline entry, BEFORE the first teammate is dispatched (so every teammate's 
 - **architect-team-pipeline:** Phase −2 (Triage & Routing) prelude, alongside the dispatch-mode selection. The capture is one of the first orchestrator actions after the dispatch-mode banner prints.
 - **bug-fix-pipeline:** Phase B−1 entry, before B0 (intake).
 - **mini-architect-team-pipeline:** Phase M0 entry, before M1 (read prompt + brief).
+- **data-eng-pipeline:** Phase D−1 entry, before any map or catalog writes.
+- **ux-test-builder:** Phase U0 entry, before flow or report writes.
+- **playwright-suite-builder:** Phase P0 entry, before suite or manifest writes.
 
-The orchestrator runs `git rev-parse HEAD` once and records the SHA. Re-running the capture mid-run is forbidden — the baseline is the run-start anchor; if it slides, the teammates' diffs become meaningless.
+For a fresh engaged run, `run_continuity.engage_marker` captures verified Git HEAD into the active marker as `baseline_sha` before implementation writes. Reuse that captured value. If the host does not create a marker, the orchestrator runs `git rev-parse HEAD` once at entry and records the SHA before writing artifacts. Re-running the capture mid-run is forbidden — the baseline is the run-start anchor; if it slides, the teammates' diffs become meaningless.
+
+A new-contract marker without a valid baseline cannot prove final integrated scope. Report and recover the real start baseline from observed startup evidence; never use final HEAD to manufacture an empty diff. Preserve and report pre-existing user changes separately from the pipeline working set.
 
 ### Capture command
 
@@ -24,7 +29,7 @@ The same command resolves in any worktree the run might be executing in (the v1.
 
 ### Persisting the captured value
 
-The orchestrator records the SHA in two places:
+Keep the immutable `baseline_sha` in `<workspace>/.architect-team/active-run.json` for a new-contract run, and propagate the same SHA into:
 
 1. **`<workspace>/.architect-team/intake-state.json`** as the `baseline_sha` field — the same file that already holds the `dispatch_mode` decision (v1.0.0) and the run's other startup metadata.
 2. **Every teammate's spawn brief** at `<workspace>/.architect-team/teammates/<teammate>.json` (the v0.9.13 teammate manifest schema). The brief gains a `baseline_sha` field carrying the same value verbatim.

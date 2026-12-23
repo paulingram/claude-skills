@@ -35,7 +35,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from review_evidence_schema import _detect_trigger_mode, safe_id, validate_evidence
+from review_evidence_schema import _detect_trigger_mode, safe_id, validate_evidence, record_review_outcome
 
 
 def _read_stdin_utf8() -> str:
@@ -121,10 +121,21 @@ def main() -> int:
             # that cannot read its evidence FAILS CLOSED, never skips.
             gaps.append(f"{task_id}: evidence at {path} could not be read ({e})")
             continue
-        item_gaps = validate_evidence(evidence)
+        try:
+            item_gaps = validate_evidence(evidence, workspace=Path.cwd())
+        except Exception as exc:
+            # The completion and idle surfaces must fail identically when
+            # required evidence cannot be evaluated.
+            item_gaps = [f"cannot validate review evidence ({type(exc).__name__}: {exc})"]
         if item_gaps:
             gaps.append(f"{task_id}: " + "; ".join(item_gaps))
 
+    if expected:
+        record_review_outcome(
+            Path.cwd(), accepted=not gaps, summary="Teammate review evidence evaluated at idle",
+            reviewer=name, gaps=gaps, scope="teammate-idle",
+            evidence_refs=[str(Path.cwd() / ".architect-team" / "reviews" / f"{task_id}.json") for task_id in expected],
+        )
     if gaps:
         print(
             f"teammate-idle-check: blocking idle of teammate {name!r}: review-gate gaps:\n  - "

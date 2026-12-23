@@ -46,6 +46,26 @@ This file carries 50+ disciplines; since v4.0.0 only their headings, STOP pointe
 8. **Scope discipline** — never silently narrow the prompt (the "Scope discipline" section).
 9. **Teammate git discipline** — no destructive git operations (the "Teammate git discipline" section).
 10. **Documentation currency** — docs ship current or the run does not ship (`documentation-currency`).
+11. **Platform context before solution selection** — use supplied platform-specific skills before generic methods, verify current guidance for the actual runtime, and carry it into every worker/reviewer brief (`references/platform-engineering-discipline.md`).
+12. **Engineering acceptance at every level** — independently verify objectives, quality, platform fit, and performance claims for lead and worker output; speed does not waive the quality floor (`references/platform-engineering-discipline.md`).
+13. **Trace decisions and evidence** — record assessments, clarification, handoffs, feedback, acceptance, reviews, and tests with their effects in the local decision trace (`references/decision-trace.md`).
+
+## Platform context and engineering acceptance
+
+> **STOP.** Before choosing an implementation, delegating, optimizing, or accepting a result, Read `skills/common-pipeline-conventions/references/platform-engineering-discipline.md` and execute it in full.
+
+Identify each execution surface, use its provided platform skills, and verify
+current guidance against deployed versions. Every independent review checks the
+objective, engineering quality, platform fit, and performance evidence, including
+lead-authored work and the final integrated implementation.
+
+## Decision trace
+
+> **STOP.** Before starting work, Read `skills/common-pipeline-conventions/references/decision-trace.md` and execute it in full.
+
+Keep a linked, local record of decisions and their supporting evidence across
+the entire agent tree. Automatic lifecycle events supplement explicit decision,
+clarification, review, and test records; they do not stand in for them.
 
 ## No self-imposed limits discipline (v3.66.0)
 
@@ -393,10 +413,15 @@ Governs a held turn: open registered work holds it and nothing an agent writes r
 
 ## Reference index
 
+The platform and trace chapters are required before work starts, including
+architecture and delegation; the other chapters retain their phase triggers.
+
 Heavy, rarely-fired procedure detail lives in this skill's `references/` folder and is pulled in on demand via the STOP pointers in the sections above. Each row is the canonical home of that block; work from the reference file, never from memory.
 
 | Section | Reference file | Loaded |
 | --- | --- | --- |
+| `Platform context and engineering acceptance` | `skills/common-pipeline-conventions/references/platform-engineering-discipline.md` | always |
+| `Decision trace` | `skills/common-pipeline-conventions/references/decision-trace.md` | always |
 | `Dispatch mode (v1.0.0)` | `skills/common-pipeline-conventions/references/dispatch-mode.md` | on demand |
 | `Notifications wiring convention (per-project email events — opt-in, best-effort)` | `skills/common-pipeline-conventions/references/notifications-wiring-convention.md` | on demand |
 | `Running in parallel sessions` | `skills/common-pipeline-conventions/references/running-in-parallel-sessions.md` | on demand |

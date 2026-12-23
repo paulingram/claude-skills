@@ -152,8 +152,10 @@ from typing import Any
 # (``hooks.pipeline_completion_audit`` — repo root on sys.path) and as a bare
 # module (the hook-runner executes hooks with the ``hooks/`` dir on sys.path).
 try:  # pragma: no cover - exercised by both import paths
+    from hooks import shipping
     from hooks.shared_rule_constants import TEST_FAILURE_ORIGINS
 except ImportError:  # pragma: no cover - bare-module fallback
+    import shipping
     from shared_rule_constants import TEST_FAILURE_ORIGINS
 
 # R1a (v3.10.0) — the JSON reader has a single definition in
@@ -206,21 +208,30 @@ except ImportError:  # pragma: no cover - bare-module fallbacks
 
 # v3.47.0 — task-id semantics (normalization + the unusable-entry reason) share
 # ONE definition with the review gate, in hooks/review_evidence_schema.py. Same
-# dual-form import + fail-open fallback.
+# dual-form import. New engineering policy checks fail closed when unavailable.
 try:  # pragma: no cover - exercised by both import paths
     from hooks.review_evidence_schema import (
         normalize_task_id as _normalize_task_id,
         unusable_evidence_entry_reason as _unusable_evidence_entry_reason,
+        engineering_contract_status as _engineering_contract_status,
+        validate_engineering_review as _validate_engineering_review,
+        record_review_outcome as _record_review_outcome,
     )
 except ImportError:  # pragma: no cover - bare-module fallback
     try:
         from review_evidence_schema import (  # type: ignore[no-redef]
             normalize_task_id as _normalize_task_id,
             unusable_evidence_entry_reason as _unusable_evidence_entry_reason,
+            engineering_contract_status as _engineering_contract_status,
+            validate_engineering_review as _validate_engineering_review,
+            record_review_outcome as _record_review_outcome,
         )
     except ImportError:  # pragma: no cover - helpers unavailable
         _normalize_task_id = None  # type: ignore[assignment]
         _unusable_evidence_entry_reason = None  # type: ignore[assignment]
+        _engineering_contract_status = None  # type: ignore[assignment]
+        _validate_engineering_review = None  # type: ignore[assignment]
+        _record_review_outcome = None  # type: ignore[assignment]
 
 # v3.55.0 — the frontend-impact detector (hooks/frontend_impact.py), REUSED as
 # the "did this slice touch a real frontend UI file" signal for the run-level
@@ -523,25 +534,78 @@ def _audit_visual_fidelity(at: Path) -> list[str]:
     return violations
 
 
-def _audit_master_review(at: Path) -> list[str]:
-    """If a run produced a Phase 7 master-review audit verdict, the latest one
-    must be `overall: pass`. The `system-architect` (Master Review Audit mode)
-    INDEPENDENTLY re-verifies every coverage-map entry + SR after the
-    orchestrator's own Phase 7 walk; a `fail` verdict means the run is not
-    actually complete. If NO audit verdict exists, this returns no violations —
-    conservative: the audit is dispatched at Phase 7, and not every workspace
-    state under `.architect-team/` has reached it, so its absence is not itself
-    a block (the other `_audit_*` checks cover an incomplete run)."""
-    violations: list[str] = []
+def _at_completion_boundary(at: Path) -> bool:
+    """A final phase or completed lifecycle state, never an early exploration."""
+    for path in (at / "active-run.json", at / "intake-state.json"):
+        state = _load_json(path)
+        if not isinstance(state, dict):
+            continue
+        if state.get("status") == "complete":
+            return True
+        phase = re.sub(r"[\s_-]+", "", str(state.get("phase") or "").lower()).removeprefix("phase")
+        if phase in {"7", "8", "m7", "b7", "b8", "d7", "d8", "u9", "p9", "complete", "done"}:
+            return True
+    return False
+
+
+def _master_scope(at: Path, ship_tree: str | None = None) -> tuple[list[str], dict, list[str]]:
+    """Read the integrated diff, including newly staged and untracked paths."""
+    baseline = _run_baseline_sha(at)
+    if not baseline or not re.fullmatch(r"[0-9a-fA-F]{7,64}", baseline):
+        return [], {}, ["master engineering review needs the recorded baseline_sha to verify the integrated diff"]
+    marker = _load_json(at / "active-run.json")
+    try:
+        paths, entries = shipping.review_scope(
+            at.parent, marker if isinstance(marker, dict) else {}, baseline, ship_tree,
+        )
+        return paths, entries, []
+    except (shipping.ShippingError, OSError, ValueError) as exc:
+        return [], {}, [f"master engineering review cannot verify the integrated Git diff: {exc}"]
+
+
+def _master_changed_artifacts(at: Path, review: dict | None = None) -> tuple[list[str], list[str]]:
+    paths, entries, gaps = _master_scope(at)
+    if isinstance(review, dict) and isinstance(review.get("artifacts"), list):
+        gaps.extend(shipping.check_objects(at.parent, entries, review))
+    return paths, gaps
+
+
+def _audit_master_review(at: Path, *, final: bool = False, ship_tree: str | None = None) -> list[str]:
+    """Check the latest independent audit and bind new-run final reviews.
+
+    Missing master evidence blocks new-contract completion, but not early
+    exploration. Resumed historical runs retain their existing pass/fail gate.
+    Explicit engineering evidence is always validated, even without a marker.
+    """
+    required, violations = (_engineering_contract_status(at.parent) if _engineering_contract_status
+                            else (False, ["master engineering review validator is unavailable"]))
+    completion = final or _at_completion_boundary(at)
     mr_dir = at / "master-review"
-    if not mr_dir.is_dir():
+    latest: dict | None = None
+    latest_path: Path | None = None
+
+    def finish() -> list[str]:
+        if _record_review_outcome and (violations or latest is not None or (required and completion)):
+            review = latest.get("engineering_review") if latest else None
+            reviewer = review.get("reviewer") if isinstance(review, dict) else None
+            _record_review_outcome(
+                at.parent, accepted=not violations, summary="Master review evidence evaluated",
+                reviewer=reviewer if isinstance(reviewer, str) else None,
+                evidence_refs=[str(latest_path or mr_dir)], gaps=violations,
+                scope="master-review", content_excerpt=json.dumps(latest) if latest else "",
+            )
         return violations
+
+    if not mr_dir.is_dir():
+        if required and completion:
+            violations.append("master engineering review is required before completing this new-contract run")
+        return finish()
     verdict_paths = sorted(mr_dir.glob("audit-*.json"))
     if not verdict_paths:
-        return violations
-    latest_path = verdict_paths[-1]
-    latest_key = latest_path.name
-    latest: dict | None = None
+        if required and completion:
+            violations.append("master engineering review has no independent audit verdict for this run")
+        return finish()
+    latest_key = ""
     for vp in verdict_paths:
         v = _load_json(vp)
         if not isinstance(v, dict):
@@ -551,13 +615,34 @@ def _audit_master_review(at: Path) -> list[str]:
         if latest is None or key >= latest_key:
             latest_key = key
             latest = v
+            latest_path = vp
     if latest is not None and latest.get("overall") != "pass":
         violations.append(
             f"master-review audit verdict is '{latest.get('overall')}' — the "
             f"independent Phase 7 audit did not pass; resolve its findings and "
             f"re-run the audit before the run completes"
         )
-    return violations
+    if latest is not None and ((required and completion) or "engineering_review" in latest):
+        artifacts, entries, diff_gaps = _master_scope(at, ship_tree)
+        violations.extend(diff_gaps)
+        marker = _load_json(at / "active-run.json")
+        producer = marker.get("session_id") if isinstance(marker, dict) else None
+        if required and not (isinstance(producer, str) and producer.strip()):
+            violations.append("master engineering review needs the lead session identity")
+        if _validate_engineering_review is None:
+            violations.append("master engineering review validator is unavailable")
+        else:
+            violations.extend(_validate_engineering_review(
+                latest.get("engineering_review"), workspace=at.parent,
+                expected_producer=producer if isinstance(producer, str) and producer.strip() else None,
+                required_artifacts=artifacts,
+            ))
+            if not violations:
+                try:
+                    violations.extend(shipping.check_objects(at.parent, entries, latest["engineering_review"]))
+                except shipping.ShippingError as exc:
+                    violations.append(f"master engineering review cannot verify shipping tree: {exc}")
+    return finish()
 
 
 def _audit_openspec_validation(root: Path, at: Path) -> list[str]:
@@ -827,7 +912,14 @@ def _audit_declared_gates(at: Path) -> list[str]:
                 # record script only stamps satisfied_at when the verdicts
                 # prove convergence, so a satisfied gate citing a record that
                 # says converged=false can only be a hand-edited registry.
-                verdict_problem = _converge_record_problem(resolved)
+                verdict_problem = _converge_record_problem(resolved, entry=entry, state_dir=at)
+                if _record_review_outcome and gate_id.startswith("converge:"):
+                    _record_review_outcome(
+                        at.parent, accepted=not verdict_problem,
+                        summary="Recorded convergence reviewed at completion",
+                        evidence_refs=[str(resolved)], gaps=[verdict_problem] if verdict_problem else [],
+                        scope=gate_id,
+                    )
                 if verdict_problem:
                     violations.append(
                         f"declared gate '{gate_id}' cites converge record "
@@ -848,23 +940,78 @@ CONVERGE_RECORDS_DIRNAME = "converge"
 CONVERGE_RECORD_SCHEMA = "ct6-converge/v1"
 
 
-def _converge_record_problem(path: Path) -> str | None:
-    """For evidence under `.architect-team/converge/` that parses as a
-    `ct6-converge/v1` record: a sentence when its verdicts do NOT prove
-    convergence, else None. Non-converge evidence and unparsable files return
-    None here (the surrounding arm already checked existence and content)."""
+def _converge_record_problem(path: Path, *, entry: dict | None = None,
+                             state_dir: Path | None = None) -> str | None:
+    """Validate convergence records; new-contract master gates fail closed.
+
+    Legacy generic gates may cite arbitrary captured output. A required master
+    gate must cite a readable convergence record with current full-diff review
+    evidence, regardless of where the entry points its evidence_path.
+    """
+    at = state_dir or path.resolve().parent.parent
+    policy_required, policy_gaps = (_engineering_contract_status(at.parent) if _engineering_contract_status
+                                    else (False, ["engineering review validator is unavailable"]))
+    declared_master = isinstance(entry, dict) and (
+        entry.get("gate_id") == "converge:master-review" or entry.get("kind") == "master-review"
+    )
+    required = policy_required and declared_master
+    if isinstance(entry, dict) and "engineering_review_contract" in entry:
+        required = True
+        if type(entry["engineering_review_contract"]) is not int or entry["engineering_review_contract"] != 1:
+            policy_gaps.append("unsupported engineering_review_contract")
+    if policy_gaps and (required or declared_master or path.resolve().parent.name == CONVERGE_RECORDS_DIRNAME):
+        return "has invalid engineering policy evidence: " + "; ".join(policy_gaps)
     try:
-        if path.resolve().parent.name != CONVERGE_RECORDS_DIRNAME:
+        if path.resolve().parent.name != CONVERGE_RECORDS_DIRNAME and not required:
             return None
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError, ValueError):
-        return None
+        return "is not a readable engineering convergence record" if required else None
     if not isinstance(data, dict) or data.get("schema") != CONVERGE_RECORD_SCHEMA:
-        return None
+        return "does not use the required convergence record schema" if required else None
+    required = required or (policy_required and data.get("kind") == "master-review")
+    if "engineering_review_contract" in data:
+        required = True
+        if type(data["engineering_review_contract"]) is not int or data["engineering_review_contract"] != 1:
+            return "has unsupported engineering_review_contract"
+    if required and declared_master and data.get("kind") != "master-review":
+        return "belongs to another convergence gate, not master-review"
     if data.get("converged") is not True:
         reasons = data.get("reasons")
         why = "; ".join(str(r) for r in reasons) if isinstance(reasons, list) and reasons else "converged is not true"
         return f"records that the reviewers did NOT converge ({why})"
+    result = data.get("result")
+    # Recheck serialized approvals even for generic gates. Count-only legacy
+    # results are still supported by evaluate(), with their original rules.
+    if required or isinstance(result, dict):
+        try:
+            import importlib.util as _ilu
+            source = Path(__file__).resolve().parents[1] / "scripts" / "converge" / "record.py"
+            spec = _ilu.spec_from_file_location("ct6_engineering_converge", source)
+            if spec is None or spec.loader is None:
+                return "cannot load the shared engineering convergence validator"
+            module = _ilu.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            required = required or module._has_engineering_review(result)
+            marker = _load_json(at / "active-run.json")
+            producer = marker.get("session_id") if isinstance(marker, dict) else None
+            master_required = required and (declared_master or data.get("kind") == "master-review")
+            artifacts = None
+            if master_required:
+                if not isinstance(producer, str) or not producer.strip():
+                    return "has no current lead session identity for master engineering review"
+                artifacts, scope_gaps = _master_changed_artifacts(at, module.first_review(result))
+                if scope_gaps:
+                    return "cannot establish integrated review scope: " + "; ".join(scope_gaps)
+            expected = entry.get("reviewers") if isinstance(entry, dict) else None
+            _, reasons = module.evaluate(result, expected,
+                                         workspace=at.parent, engineering_required=required, declaration=entry,
+                                         expected_producer=producer if master_required else None,
+                                         required_artifacts=artifacts)
+            if reasons:
+                return "fails independent engineering review: " + "; ".join(reasons)
+        except Exception as exc:
+            return f"cannot validate independent engineering review ({type(exc).__name__}: {exc})"
     return None
 
 
@@ -923,8 +1070,15 @@ def _git_lines(root: Path, args: list[str]) -> list[str] | None:
 
 
 def _run_baseline_sha(at: Path) -> str | None:
-    """The run's baseline SHA — intake-state first, then any teammate manifest
-    (both record it at dispatch). None when the run never recorded one."""
+    """The immutable engagement baseline, then historical intake/manifest data.
+
+    An explicit missing or malformed fresh baseline cannot be replaced by a
+    later capture: doing so would silently omit work already performed.
+    """
+    marker = _load_json(at / "active-run.json")
+    if isinstance(marker, dict) and "baseline_sha" in marker:
+        sha = marker["baseline_sha"]
+        return sha.strip() if isinstance(sha, str) and sha.strip() else None
     intake = _load_json(at / "intake-state.json")
     if isinstance(intake, dict):
         sha = intake.get("baseline_sha")
@@ -2068,17 +2222,17 @@ def _audit_required_reads(root: Path, at: Path) -> list[str]:
     return violations
 
 
-def audit(root: Path) -> tuple[bool, list[str]]:
+def audit(root: Path, *, final: bool = False, ship_tree: str | None = None) -> tuple[bool, list[str]]:
     """Audit a workspace. Returns (is_real_run, violations)."""
     at = root / ".architect-team"
-    if not _is_real_run(at):
+    if not _is_real_run(at) and not (at / "active-run.json").is_file():
         return False, []
     violations: list[str] = []
     violations += _audit_solution_requirements(at)
     violations += _audit_editability(at)
     violations += _audit_test_completeness(at)
     violations += _audit_visual_fidelity(at)
-    violations += _audit_master_review(at)
+    violations += _audit_master_review(at, final=final, ship_tree=ship_tree)
     violations += _audit_openspec_validation(root, at)
     violations += _audit_documentation_currency(at)
     violations += _audit_bug_fix_testing(at)
@@ -2090,6 +2244,18 @@ def audit(root: Path) -> tuple[bool, list[str]]:
     violations += _audit_release_backing(root, at)
     violations += _audit_diagnosis_falsified(root, at)
     violations += _audit_required_reads(root, at)
+    if final:
+        try:
+            try:
+                from hooks.trace_audit import final_check
+            except ImportError:
+                from trace_audit import final_check
+            marker = _load_json(at / "active-run.json")
+            intake = _load_json(at / "intake-state.json")
+            violations += final_check(root, marker if isinstance(marker, dict) else {},
+                                     intake if isinstance(intake, dict) else {})
+        except Exception as exc:
+            violations.append(f"Cannot establish final decision audit coverage ({type(exc).__name__})")
     return True, violations
 
 
@@ -3417,11 +3583,21 @@ def main(argv: list[str]) -> int:
 
         if "--check" in argv:
             # Standalone pre-commit gate — no stdin.
-            if (at / ESCALATION_MARKER).exists():
+            final = "--final" in argv
+            if not final and (at / ESCALATION_MARKER).exists():
                 return 0
-            if _in_progress_is_fresh(at):
+            if not final and _in_progress_is_fresh(at):
                 return 0  # v2.16.0 — actively mid-execution
-            is_real, violations = audit(root)
+            tree = argv[argv.index("--ship-tree") + 1] if "--ship-tree" in argv else None
+            if tree is not None and (not tree or not final or not shipping.contract_marker(root)):
+                return _emit_block(["shipping requires the original engineering run marker and --final"])
+            is_real, violations = audit(root, final=final, ship_tree=tree)
+            if final and (at / ESCALATION_MARKER).exists():
+                is_real = True
+                violations.append("cannot complete while required owner input is still pending")
+            if final and _in_progress_is_fresh(at):
+                is_real = True
+                violations.append("cannot complete while execution is still in progress")
             if not is_real or not violations:
                 return 0
             return _emit_block(violations)
@@ -3570,7 +3746,10 @@ def main(argv: list[str]) -> int:
         return _emit_continuation_block(
             violations, marker, count, budget, needs_reload, root=root
         )
-    except Exception as e:  # fail open — never wedge a session on a bug here
+    except Exception as e:  # ordinary Stop keeps its historical recovery path
+        if "--final" in argv:
+            print(f"pipeline-completion-audit: final audit could not complete: {e}", file=sys.stderr)
+            return 2
         print(f"pipeline-completion-audit: internal error, allowing stop: {e}", file=sys.stderr)
         return 0
 

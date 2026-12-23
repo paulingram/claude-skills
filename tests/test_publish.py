@@ -691,7 +691,7 @@ def test_write_config_records_once_and_the_reader_sees_it(home: Path, project: P
 # --------------------------------------------------------------------------- #
 
 
-def test_cli_publish_list_revoke_and_exit_codes(home: Path, project: Path, capsys) -> None:
+def test_cli_publish_list_revoke_and_exit_codes(home: Path, project: Path, capsys, monkeypatch) -> None:
     pc.project_config_path(project).write_text(json.dumps(LOCAL_CFG), encoding="utf-8")
     common = ["--home", str(home), "--project-root", str(project)]
     assert engine.main(common + ["publish", str(FIXTURE_PAGE), "--no-server-start", "--json"]) == 0
@@ -704,6 +704,25 @@ def test_cli_publish_list_revoke_and_exit_codes(home: Path, project: Path, capsy
     assert capsys.readouterr().out.count("[live   ]") == 2
     assert engine.main(common + ["revoke", result["token"]]) == 0
     assert "revoked" in capsys.readouterr().out
+    # Reproduce valid URL-safe output deterministically without relying on
+    # a particular random draw. Exercise both documented JSON placements.
+    for prefix, before, after in (("-n", [], []), ("-h", [], ["--json"]), ("--", ["--json"], [])):
+        identifier = prefix + "x" * 30
+        with monkeypatch.context() as patch:
+            patch.setattr(engine, "mint_token", lambda: identifier)
+            assert engine.main(common + ["publish", str(FIXTURE_PAGE), "--no-server-start", "--json"]) == 0
+        assert json.loads(capsys.readouterr().out)["token"] == identifier
+        for invalid in (["--invalid", identifier], [identifier, "--invalid"], ["--json", identifier, "--invalid"]):
+            assert engine.main(common + ["revoke", *invalid]) == 2
+            capsys.readouterr()
+        assert engine.main(common + ["revoke", *before, identifier, *after]) == 0
+        response = capsys.readouterr().out
+        if before or after:
+            assert json.loads(response)["revoked_at"]
+        else:
+            assert "revoked " + identifier in response
+    assert engine.main(common + ["revoke", "--invalid"]) == 2
+    capsys.readouterr()
     assert engine.main(common + ["revoke", "nope"]) == 1
     capsys.readouterr()
     assert engine.main(common + ["check", str(FIXTURE_PAGE)]) == 0
