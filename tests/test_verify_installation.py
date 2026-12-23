@@ -61,6 +61,9 @@ def test_release_contents(package):
     assert len(wiring) == (7 if host == "codex" else 10)
     assert (root / "skills/common-pipeline-conventions/references/decision-trace.md").is_file()
     assert (root / "skills/ct6-agent-core/SKILL.md").is_file()
+    assert (root / "codex/README.md").is_file()
+    runtime = "codex/CODEX.md" if host == "claude" else "CODEX.md"
+    assert (root / runtime).is_file()
     assert version == check._json(build.ROOT / ".claude-plugin/plugin.json")["version"]
     if host == "claude":
         for directory, pattern in (("agents", "*.md"), ("commands", "*.md"), ("skills", "*/SKILL.md")):

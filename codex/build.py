@@ -154,7 +154,8 @@ def build_claude(out):
     # Keep the repository's maintainer instruction file out of installed
     # context. The constitution and role briefs live in the shipped skills.
     for rel, common in tracked_sources():
-        if common or rel.startswith((".claude/", ".claude-plugin/")):
+        if (common or rel.startswith((".claude/", ".claude-plugin/"))
+                or rel in ("codex/README.md", "codex/CODEX.md")):
             target = out / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / rel, target)
