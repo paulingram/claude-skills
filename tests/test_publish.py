@@ -712,6 +712,9 @@ def test_cli_publish_list_revoke_and_exit_codes(home: Path, project: Path, capsy
             patch.setattr(engine, "mint_token", lambda: identifier)
             assert engine.main(common + ["publish", str(FIXTURE_PAGE), "--no-server-start", "--json"]) == 0
         assert json.loads(capsys.readouterr().out)["token"] == identifier
+        for invalid in (["--invalid", identifier], [identifier, "--invalid"], ["--json", identifier, "--invalid"]):
+            assert engine.main(common + ["revoke", *invalid]) == 2
+            capsys.readouterr()
         assert engine.main(common + ["revoke", *before, identifier, *after]) == 0
         response = capsys.readouterr().out
         if before or after:

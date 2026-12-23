@@ -416,13 +416,27 @@ def _emit_publish(result: Dict[str, Any]) -> None:
         _print(f"  - {line}")
 
 
+class _PageCommand(argparse.ArgumentParser):
+    """Keep existing URL-safe page IDs distinct from revoke options."""
+
+    def parse_known_args(self, args=None, namespace=None):
+        if self.get_default("cmd") == "revoke" and args and "--" not in args:
+            # Only revoke has this positional argument and no value-taking
+            # options. Keep every flag visible to argparse, including errors.
+            width = (TOKEN_BYTES * 8 + 5) // 6
+            ids = [s for s in args if len(s) == width and re.fullmatch(r"-[A-Za-z0-9_-]+", s)]
+            if ids:
+                args = [s for s in args if s not in ids] + ["--", *ids]
+        return super().parse_known_args(args, namespace)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Publish a self-contained HTML page (claude mode "
                                                  "or a private URL).")
     parser.add_argument("--home", default=None, help="override ~ (the registry/server root)")
     parser.add_argument("--project-root", default=None, help="the workspace (default: cwd)")
     parser.add_argument("--json", action="store_true", default=False)
-    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub = parser.add_subparsers(dest="cmd", required=True, parser_class=_PageCommand)
 
     def _sub(name: str, help_text: str) -> argparse.ArgumentParser:
         p = sub.add_parser(name, help=help_text)
@@ -439,6 +453,7 @@ def build_parser() -> argparse.ArgumentParser:
     pub.add_argument("--force", action="store_true", help="publish despite contract errors "
                                                          "(never despite a secret-like string)")
     rev = _sub("revoke", "Revoke a token.")
+    rev.set_defaults(cmd="revoke")
     rev.add_argument("token")
     _sub("list", "List recorded tokens with status.")
     _sub("serve-status", "Local-port server status.")
@@ -493,27 +508,9 @@ def _dispatch(args: argparse.Namespace) -> int:
     return 0 if result["ok"] else 1
 
 
-def _revoke_argv(argv: List[str]) -> List[str]:
-    """Protect a URL-safe page identifier that argparse could read as a flag.
-
-    Keep normal option handling for all other commands and malformed inputs.
-    Move a trailing JSON flag before the end-of-options marker.
-    """
-    end = len(argv) - int(argv[-1:] == ["--json"])
-    if end < 2:
-        return argv
-    token = argv[end - 1]
-    if len(token) != (TOKEN_BYTES * 8 + 5) // 6 or not re.fullmatch(r"-[A-Za-z0-9_-]+", token):
-        return argv
-    prefix = argv[:end - 1]
-    if prefix[-1:] == ["revoke"] or prefix[-2:] == ["revoke", "--json"]:
-        return [*prefix, *argv[end:], "--", token]
-    return argv
-
-
 def main(argv: Optional[List[str]] = None) -> int:
     try:
-        args = build_parser().parse_args(_revoke_argv(sys.argv[1:] if argv is None else argv))
+        args = build_parser().parse_args(argv)
     except SystemExit as exc:
         return 0 if exc.code in (0, None) else 2
     try:
