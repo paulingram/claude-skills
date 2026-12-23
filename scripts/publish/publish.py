@@ -493,9 +493,27 @@ def _dispatch(args: argparse.Namespace) -> int:
     return 0 if result["ok"] else 1
 
 
+def _revoke_argv(argv: List[str]) -> List[str]:
+    """Protect a URL-safe page identifier that argparse could read as a flag.
+
+    Keep normal option handling for all other commands and malformed inputs.
+    Move a trailing JSON flag before the end-of-options marker.
+    """
+    end = len(argv) - int(argv[-1:] == ["--json"])
+    if end < 2:
+        return argv
+    token = argv[end - 1]
+    if len(token) != (TOKEN_BYTES * 8 + 5) // 6 or not re.fullmatch(r"-[A-Za-z0-9_-]+", token):
+        return argv
+    prefix = argv[:end - 1]
+    if prefix[-1:] == ["revoke"] or prefix[-2:] == ["revoke", "--json"]:
+        return [*prefix, *argv[end:], "--", token]
+    return argv
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     try:
-        args = build_parser().parse_args(argv)
+        args = build_parser().parse_args(_revoke_argv(sys.argv[1:] if argv is None else argv))
     except SystemExit as exc:
         return 0 if exc.code in (0, None) else 2
     try:

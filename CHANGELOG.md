@@ -12,6 +12,8 @@ The local decision history connects questions, answers, agent returns, correctio
 
 Final delivery reconciles individual verdicts and verifies the Git tree that will ship. Both host packages use the same checks. The [process map](docs/CT6-Process-Map.html) follows six routes across the shared skills.
 
+The local publishing CLI now accepts generated page identifiers beginning with a hyphen when revoking a page. Regression checks cover plain output and both positions of the JSON flag.
+
 Counts remain at 60 source skills, 39 agents and 30 commands. The Codex adapter adds eight OpenSpec entries. Suite **9400 passing + 2 skipped** (289 test files, Linux and Python 3.12).
 
 ## [4.1.7] — 2026-11-12 — deletion-guard-heredoc-programs (PATCH: a heredoc is a program only when an interpreter reads it from stdin)
