@@ -116,7 +116,8 @@ receipt path. To load and bind relevant guidance in the same receipt, append
 once per Markdown or text file under `references/` or beside `SKILL.md`.
 List the relative names in the review skill's `references` array.
 Successive reads retain earlier reference digests for the same actor and
-revision. Reread any changed file. If a reference is retired, rebind.
+revision. When a reference changes or is retired, rebind before rereading.
+A repeated read cannot replace an earlier digest within the same revision.
 Always follow the host's documented loader for other resources. Reuse a receipt
 only for that actor, revision and identical bytes. The receipts work even
 when decision tracing is disabled.

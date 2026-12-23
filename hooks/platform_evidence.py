@@ -339,7 +339,12 @@ def read_skill(root: Path, source: str, agent: str, references: tuple[str, ...] 
         raise ValueError("invalid skill reference receipt")
     for ref in dict.fromkeys(references):
         data = _reference(path.parent, ref)
-        receipt["references"][ref] = _sha(data)
+        digest = _sha(data)
+        # A review links this receipt by actor and revision. Updating a
+        # digest in place would silently renew a superseded approval.
+        if ref in receipt["references"] and receipt["references"][ref] != digest:
+            raise ValueError("skill reference changed, bind with --reason and repeat affected reviews")
+        receipt["references"][ref] = digest
         text += f"\n\n{ref}\n" + data.decode("utf-8")
     if not continuity._atomic_write_json(target, {**receipt, "read_at": _utc_now_iso()}):
         raise ValueError("cannot record skill read receipt")

@@ -197,8 +197,25 @@ def test_native_references_require_current_reads_by_both_actors(tmp_path, monkey
     ctx["skills"][0]["references"].append(other)
     assert schema.validate_engineering_review(review, workspace=tmp_path) == []
     write(guide, "Changed platform requirements")
+    assert any("receipt" in g for g in schema.validate_engineering_review(review, workspace=tmp_path))
+    previous = tmp_path / ctx["skills"][0]["read_evidence"]
+    original = previous.read_bytes()
+    for actor in ("backend-test", "reviewer-1"):
+        with pytest.raises(ValueError, match="bind with --reason"):
+            platform.read_skill(tmp_path, SOURCE, actor, (ref,))
+    assert previous.read_bytes() == original
     del ctx["skills"][0]["references"]
     assert any("receipt" in g for g in schema.validate_engineering_review(review, workspace=tmp_path))
+    bound = platform.bind(tmp_path, "Provider changed a required guide")
+    assert schema.validate_engineering_review(review, workspace=tmp_path)
+    refreshed = engineering(tmp_path)
+    updated = engineer(tmp_path, refreshed, bound["revision"])
+    updated["skills"][0]["references"] = [ref, other]
+    for actor in ("backend-test", "reviewer-1"):
+        platform.read_skill(tmp_path, SOURCE, actor, (ref, other))
+    assert previous.read_bytes() == original
+    assert not schema.validate_engineering_review(refreshed, workspace=tmp_path)
+    assert schema.validate_engineering_review(review, workspace=tmp_path)
     command(tmp_path, "read", "--source", SOURCE, "--agent-id", "reviewer-1",
             "--reference", "references/../SKILL.md", expected=2)
 
