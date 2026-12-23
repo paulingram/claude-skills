@@ -21,29 +21,29 @@
   "release_context": "Fresh Git clone of the measured revision, no prior runtime or deployment files. The generic machine_bound caveat is inherited from the measurement utility. The checkout path is relative for privacy. Counts, digests and timestamps are unchanged.",
   "release_label": true,
   "repo_root": ".",
-  "result_tail": "9400 passed, 2 skipped in 230.75s (0:03:50)",
+  "result_tail": "9400 passed, 2 skipped in 214.07s (0:03:34)",
   "schema": "suite-measurement/v1",
   "suite_green": true,
-  "timestamp": "2026-12-23T00:32:49Z",
+  "timestamp": "2026-12-23T00:49:11Z",
   "tree_dirty": false,
   "tree_state": {
-    "after": "39f35b36f5eb519e",
-    "before": "39f35b36f5eb519e",
+    "after": "5dd943f13bb52e7f",
+    "before": "5dd943f13bb52e7f",
     "components_after": {
       "diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "head": "3e4ab6d05024dc604dbbeefb06cbbb0f7d75f67b",
+      "head": "2a3eaffcf2035352ff735f9d925fbb88e0c08244",
       "untracked_count": 0,
       "untracked_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "components_before": {
       "diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "head": "3e4ab6d05024dc604dbbeefb06cbbb0f7d75f67b",
+      "head": "2a3eaffcf2035352ff735f9d925fbb88e0c08244",
       "untracked_count": 0,
       "untracked_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
-    "head": "3e4ab6d05024dc604dbbeefb06cbbb0f7d75f67b",
+    "head": "2a3eaffcf2035352ff735f9d925fbb88e0c08244",
     "source": "git",
-    "source_digest": "19c274183129520e"
+    "source_digest": "27f2a6386cc27e57"
   },
   "verdict": "measured-clean",
   "violations": []
