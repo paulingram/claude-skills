@@ -275,9 +275,10 @@ def test_artifact_carries_the_full_record(tmp_path):
     assert written["result_tail"].startswith("7386 passed")
     assert written["provenance"] == "measured"
     assert written["tree_state"]["before"] and written["tree_state"]["after"]
-    # the machine-bound caveat is a real precondition on every count this repo
-    # publishes; the artifact must carry it, not a reader's memory of it
+    # State what the digest omits without claiming that clean installs fail.
     assert "fresh clone" in written["machine_bound"]
+    assert "ignored files" in written["machine_bound"]
+    assert "does not reproduce" not in written["machine_bound"]
     assert "v9.9.9" in Path(result["artifact_path"]).name
 
 
