@@ -10,6 +10,7 @@ The formal per-version log is [`CHANGELOG.md`](../CHANGELOG.md); this file is th
 
 Every release, newest first — the one-line index the README used to carry. Full detail for each is in the per-release sections below and in [`CHANGELOG.md`](../CHANGELOG.md).
 
+- `v4.3.0` — current approvals and platform verification
 - `v4.2.0` — platform review and operational evidence
 - `v4.1.7` — deletion-guard-heredoc-programs
 - `v4.1.6` — deletion-guard-python-ast
@@ -186,6 +187,16 @@ Every release, newest first — the one-line index the README used to carry. Ful
 █▓▒░  ◆  NEW IN v4.1.7  ◆  ░▒▓█
 ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
 ```
+
+### v4.3.0 — Current approvals and platform verification
+
+Start with the [development flow](CT6-Process-Map.html). Open it locally to explore 18 inputs, follow the six pipelines or locate a source skill. The map shows the review loop, how to handle a failed check and where the decision history goes.
+
+Each producer and reviewer uses the supplied platform guidance, including nested catalogs and references beside a skill. Reviews cover each execution platform separately. A faster implementation must preserve correct results, meet its measured target and pass engineering review.
+
+New work, a changed requirement or a later failure reopens approval. Resolve findings against the affected task and check, then renew independent review and acceptance of the integrated change. Local evidence stays outside Git.
+
+Use the optional [platform check](PLATFORM_VERIFICATION.md) and [cloud check](CLOUD_VERIFICATION.md) to verify specific connections. Both run offline by default.
 
 ### v4.2.0 — Platform review and operational evidence
 

@@ -81,12 +81,13 @@ preserving the homepage's current decision display.
 
 ## Reconcile the run before acceptance
 
-Read the automatically allocated run ID from the active marker with
+Read the active run ID with
 `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/run_continuity.py" --root . --status`.
-Use that value as `RUN_ID` and set `CT6_TRACE_RUN_ID` in child sessions.
-Keep it in intake and every child brief. A resumed run keeps its ID. Engage the run before the first operational decision.
+Set `RUN_ID` and pass it through intake, briefs and child `CT6_TRACE_RUN_ID`.
+Engage before deciding. Retain the ID on resume.
 
-1. Record an assessment and decision with actor, decision ID and rationale.
+1. The lead starts with a run-level `assessment` without task or parent ID.
+   Include actor, decision ID and rationale throughout. Link earlier events only.
    For `question.asked`, include the actual question and why. Link
    `user.response` with the relevant redacted `--content-excerpt` and link a
    reasoned `decision` or `plan.changed` back to the answer. Use the same
@@ -97,28 +98,41 @@ Keep it in intake and every child brief. A resumed run keeps its ID. Engage the 
    task ID, brief and reason on dispatch. Alternatively specify sender as agent
    and pass `--child-agent-id` on dispatch. Each return links its dispatch and
    evidence with the same child, parent and task. Match observed start/stop IDs.
+   Use distinct identities ignoring case.
    Record the actual independent reviewer, artifact references, findings and
    verdict as `review.result` linking that exact return. The parent records an `acceptance` for that task
    with evidence and rationale linking the return and review. For rejected or
-   unverified work link `agent.feedback` to that disposition and the next
-   dispatch, result or reasoned decision to the feedback. Record reruns separately.
+   unverified work the deciding parent links `agent.feedback` to that disposition.
+   Keep that task ID on the feedback. Link the next dispatch, result or reasoned
+   decision to the feedback. Record reruns separately.
+   Replace failed or unverified returns. After rejection or failed task checks,
+   independently review the latest return and renew parent acceptance. To retire
+   a task the lead links a same-task `decision` to the finding or feedback with
+   evidence, reason and outcome `withdrawn` or `cancelled`.
 3. For every `test.result`, include actor, `--check-name`, `--ref` to the result
    and actual `--exit-code` (zero for `passed`, nonzero for `failed`). Use a
    reason without an exit for `skipped`, `unavailable` or `not-applicable`.
    Match each observed question tool or recognized test command by
-   `--tool-use-id` or its post-tool event ID. Use the observed actor when supplied.
+   `--tool-use-id` or its post-tool event ID. Match the observed actor and task when supplied.
    Record other tests explicitly, including those run outside the host.
-4. Once the integrated change has passed independent review, the lead records
-   a run-level `acceptance` without a task ID. Link the independent run-level
-   `review.result` and successful test evidence, or justified non-applicability.
-   Repeat `--related-event-id` for separate links. A worker's approval of its
-   own work cannot establish acceptance. Keep final delivery subject to the
-   separate engineering, scope and Git checks.
+   Rerun failures under the same task and check name. Link renamed passing
+   replacements to the failure in that task. If a check leaves scope, the lead
+   links a same-task `decision` with outcome `withdrawn` or `cancelled`, reason
+   and evidence. Required engineering checks still apply.
+4. After handoffs, returns, feedback, plan changes, answers, adverse reviews,
+   failures or withdrawals, repeat integrated verification and independent
+   review. The original lead records `acceptance` without task or parent ID.
+   Repeat `--related-event-id` to link explicit independent `review.result`
+   and latest named `test.result` (`passed` or justified `not-applicable`),
+   both run-level. Use a reviewer distinct from the lead and accepted producers.
+   Renew acceptance after additional checks. Gate observations are supplemental.
+   Engineering, scope and Git checks remain separate.
 
 Run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/decision_trace.py" audit --workspace . --run-id "$RUN_ID"`.
-Exit 1 reports missing links or unavailable coverage. Check `final_acceptance`
-as well as `complete`. The final completion check enforces both for bound
-engineering intake. An explicit project opt-out disables this history requirement.
+Exit 1 reports incomplete coverage. Check both `complete` and `final_acceptance`.
+Inspect `issues` for missing links and `approval_blockers` for failures or stale
+signoff. New pipeline runs require matching bound objectives and run ID.
+Standalone reviews can use a baseline alone. Project opt-out disables history.
 `CT6_TRACE_REQUIRE_COMPLETE=1` requires it even for legacy runs and refuses a
 disabled trace. Recover missing evidence from actual artifacts or report the
 gap. The audit covers recorded events and recognized host observations. It

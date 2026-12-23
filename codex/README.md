@@ -52,6 +52,12 @@ contract checks across both packages with disposable platform fixtures.
 `python3 codex/verify.py "$MARKET"` exercises local Codex discovery in an
 isolated home. Neither step signs in to a project or changes global hook trust.
 
+Check [warehouse behavior](../docs/PLATFORM_VERIFICATION.md) and
+[cloud delivery](../docs/CLOUD_VERIFICATION.md) separately from local discovery.
+These optional source-checkout tools require explicit targets and `--live`
+to use a connection. A later failure, correction or scope change requires
+current evidence and another independent review before final acceptance.
+
 ## 1. Check the local CLI
 
 Use Git, Python 3.10+, Node 20.19+ and a POSIX shell. The [Codex CLI](https://developers.openai.com/codex/cli/) needs plugin and hook support. Sign in to Codex before starting a session. Cloud-orchestrated ChatGPT Work does not run local plugin hooks.

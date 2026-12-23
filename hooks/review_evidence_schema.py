@@ -136,15 +136,8 @@ def _nonempty(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def _resolved(value: Any) -> bool:
-    return _nonempty(value) and value.strip().casefold() not in {
-        "unknown", "unverified", "latest", "n/a", "none", "unspecified", "tbd",
-        "not verified", "not checked", "not applicable", "unavailable",
-    }
-
-
 def _evidence_list(value: Any) -> bool:
-    return isinstance(value, list) and bool(value) and all(_nonempty(item) for item in value)
+    return isinstance(value, list) and bool(value) and all(platform_evidence.resolved(item) for item in value)
 
 
 def _review_artifact_path(value: Any) -> str | None:
@@ -278,11 +271,15 @@ def validate_engineering_review(review: Any, *, workspace: Path | str | None = N
             if not isinstance(context, dict):
                 gaps.append("engineering_review.platform.contexts entries must be objects")
                 continue
-            for field in ("platform", "execution_surface", "version", "skill_note"):
-                if not _nonempty(context.get(field)):
+            for field in ("platform", "execution_surface", "skill_note"):
+                if not platform_evidence.resolved(context.get(field)):
                     gaps.append(f"engineering_review.platform.contexts requires {field}")
-            if _nonempty(context.get("version")) and not _resolved(context["version"]):
+            if not platform_evidence.resolved(context.get("version")):
                 gaps.append("engineering_review.platform.version must identify the actual runtime, not an unresolved placeholder")
+            # A single surface can use the common platform evidence. For a
+            # mixed deployment each placement decision needs its own reason.
+            if (len(contexts) > 1 or "fit_reason" in context) and not platform_evidence.resolved(context.get("fit_reason")):
+                gaps.append("engineering_review.platform.contexts requires fit_reason for each execution surface")
             if not _evidence_list(context.get("version_evidence")):
                 gaps.append("engineering_review.platform.contexts requires version_evidence")
             if not _evidence_list(context.get("constraints")):
@@ -305,7 +302,7 @@ def validate_engineering_review(review: Any, *, workspace: Path | str | None = N
             else:
                 for source in sources:
                     for field in ("reference", "checked_at", "compatibility"):
-                        if not isinstance(source, dict) or not _resolved(source.get(field)):
+                        if not isinstance(source, dict) or not platform_evidence.resolved(source.get(field)):
                             gaps.append(f"engineering_review.platform.sources requires {field}")
                     if isinstance(source, dict) and _nonempty(source.get("checked_at")):
                         try:
@@ -319,8 +316,8 @@ def validate_engineering_review(review: Any, *, workspace: Path | str | None = N
                 gaps.append("engineering_review.platform.contexts requires deviations (empty when none)")
             else:
                 for deviation in deviations:
-                    if (not isinstance(deviation, dict) or not _nonempty(deviation.get("reason"))
-                            or not _nonempty(deviation.get("evidence"))):
+                    if (not isinstance(deviation, dict) or not platform_evidence.resolved(deviation.get("reason"))
+                            or not platform_evidence.resolved(deviation.get("evidence"))):
                         gaps.append("engineering_review.platform.deviations requires reason and evidence")
     performance = review.get("performance")
     if not isinstance(performance, dict):

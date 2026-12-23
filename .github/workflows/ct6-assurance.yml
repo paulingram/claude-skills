@@ -30,6 +30,14 @@ jobs:
         with:
           node-version: '22'
       - run: python -m pip install "pytest>=8,<10" "PyYAML>=6,<7"
+      - name: Reject tracked factory runtime state
+        run: >-
+          python -c "import subprocess, sys;
+          paths = subprocess.check_output(['git','ls-files','-z']).lower().split(bytes(1));
+          sys.exit('Private factory runtime state must stay out of Git') if
+          any(b'.architect-team' in path.split(b'/') for path in paths) else None"
+      - name: Verify local SQL expectations without a connection
+        run: python scripts/evals/verify_platforms.py
       - name: Full Linux suite
         if: runner.os == 'Linux'
         run: python -m pytest -q
@@ -41,5 +49,6 @@ jobs:
         run: >-
           python -m pytest -q tests/test_trace_audit.py tests/test_platform_evidence.py
           tests/test_process_map.py tests/test_engineering_review_contract.py
+          tests/test_verify_platforms.py tests/test_verify_cloud.py
       - name: Verify tracked files stayed clean
         run: git diff --exit-code HEAD

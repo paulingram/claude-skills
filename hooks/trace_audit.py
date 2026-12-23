@@ -60,6 +60,135 @@ def reconcile(workspace: Path | str, run_id: str | None = None) -> dict:
     return evaluate(rows, run_id, seen, invalid)
 
 
+def _withdrawal(row: dict, lead: str | None) -> bool:
+    return bool(lead and row["event_type"] == "decision" and row["outcome"] in {"withdrawn", "cancelled"}
+                and row["agent_id"] == lead and row["rationale"] and row["evidence_refs"])
+
+
+_ADVERSE_RETURNS = {"failed", "rejected", "unverified", "unavailable", "cancelled"}
+
+
+def _task_blockers(ordered: list[dict], by_id: dict, lead: str | None) -> list[dict]:
+    """A fresh run review alone cannot settle a rejected task or stale parent verdict."""
+    pending, latest = {}, {}
+    reviews = defaultdict(set)
+    for row in ordered:
+        scope, event_id = row["task_id"], row["event_id"]
+        if not scope:
+            continue
+        kind, outcome = row["event_type"], row["outcome"]
+        if kind == "agent.result":
+            latest[scope] = row
+        result = latest.get(scope)
+        if ((kind == "review.result" and outcome != "accepted")
+                or (kind == "agent.result" and outcome in _ADVERSE_RETURNS)
+                or (kind == "acceptance" and outcome in {"rejected", "unverified"})):
+            pending[scope] = event_id
+            reviews[scope].clear()
+        elif kind == "test.result" and outcome == "failed":
+            # Preserve a prior rejection even if this particular check later
+            # leaves scope. Test recovery itself is tracked by check name.
+            pending.setdefault(scope, event_id)
+            reviews[scope].clear()
+        if scope not in pending:
+            continue
+        links = row["related_event_ids"]
+        if kind in {"agent.result", "agent.feedback"}:
+            reviews[scope].clear()
+        elif kind == "review.result" and outcome == "accepted" and row["agent_id"] and row["evidence_refs"]:
+            if not result or result["event_id"] in links:
+                reviews[scope].add(event_id)
+        elif kind == "acceptance" and outcome == "accepted":
+            if result and (result["outcome"] in _ADVERSE_RETURNS
+                           or result["event_id"] not in links or row["agent_id"] != result["parent_agent_id"]):
+                continue
+            producer = (result or row)["agent_id"].casefold()
+            if any(key in reviews[scope] and by_id[key]["agent_id"].casefold() != producer for key in links):
+                del pending[scope]
+        elif _withdrawal(row, lead):
+            targets = (by_id[k] for k in links if k in by_id)
+            if pending[scope] in links or any(
+                e["event_type"] == "agent.feedback" and e["task_id"] == scope
+                and pending[scope] in e["related_event_ids"] for e in targets
+            ):
+                del pending[scope]
+    return [{"code": "unresolved_task_review", "task_id": scope, "event_id": key}
+            for scope, key in pending.items()]
+
+
+def _approval_blockers(ordered: list[dict], by_id: dict) -> list[dict]:
+    """A complete history may describe a rejected or superseded delivery."""
+    lead = None
+    final = None
+    failures = {}
+    tests, reviews, producers = {}, set(), set()
+    for row in ordered:
+        kind, outcome = row["event_type"], row["outcome"]
+        scope, event_id = row["task_id"], row["event_id"]
+        if kind == "assessment" and not scope and not row["parent_agent_id"] and not lead:
+            if row["agent_id"] and row["decision_id"] and row["rationale"]:
+                lead = row["agent_id"]
+
+        # A new handoff, changed requirement, or adverse finding makes prior
+        # integrated evidence stale. Re-linking it cannot renew the signoff.
+        if (kind in {"agent.dispatch", "agent.result", "agent.feedback", "user.response", "plan.changed"}
+                or (kind == "review.result" and outcome != "accepted")
+                or (kind == "acceptance" and (scope or outcome != "accepted"))
+                or _withdrawal(row, lead)
+                or (kind == "test.result" and outcome == "failed")):
+            final = None
+            tests.clear()
+            reviews.clear()
+
+        if kind == "test.result":
+            final = None
+            key = (scope, row["metadata"]["check_name"])
+            if outcome == "failed":
+                failures[key] = event_id
+            if outcome == "passed":
+                failures.pop(key, None)
+            if not scope:
+                # Only the most recent result of a named check can support
+                # acceptance, including when its rerun was unavailable.
+                tests.pop(key, None)
+                if outcome in {"passed", "not-applicable"}:
+                    tests[key] = event_id
+        elif kind == "review.result" and not scope and outcome == "accepted":
+            if (lead and row["agent_id"] and row["agent_id"].casefold() != lead.casefold()
+                    and row["agent_id"].casefold() not in producers and row["evidence_refs"]):
+                reviews.add(event_id)
+        elif kind == "acceptance" and outcome == "accepted":
+            if scope:
+                producers.update(by_id[key]["agent_id"].casefold() for key in row["related_event_ids"]
+                                 if key in by_id and by_id[key]["event_type"] == "agent.result")
+            else:
+                final = row
+
+        # Explicitly linked replacement checks can be renamed. Only the lead
+        # can document withdrawal of an obsolete check with supporting evidence.
+        if (kind == "test.result" and outcome == "passed") or _withdrawal(row, lead):
+            for target in row["related_event_ids"]:
+                prior = by_id.get(target)
+                if prior and prior["event_type"] == "test.result":
+                    key = (scope, prior["metadata"]["check_name"])
+                    if failures.get(key) == target:
+                        del failures[key]
+
+    blockers = [{"code": "unresolved_test_failure", "event_id": key} for key in failures.values()]
+    blockers.extend(_task_blockers(ordered, by_id, lead))
+    if not lead:
+        blockers.append({"code": "missing_lead_assessment"})
+    if not final:
+        blockers.append({"code": "missing_current_acceptance"})
+    else:
+        if final["agent_id"] != lead or final["parent_agent_id"]:
+            blockers.append({"code": "wrong_final_lead", "event_id": final["event_id"]})
+        for evidence, code in ((set(tests.values()), "missing_current_run_test"), (reviews, "missing_current_run_review")):
+            if evidence.isdisjoint(final["related_event_ids"]):
+                blockers.append({"code": code, "event_id": final["event_id"]})
+    return blockers
+
+
 def evaluate(rows: list[dict], run_id: str, seen: set[str], invalid: int) -> dict:
     by_type = defaultdict(list)
     children = defaultdict(list)
@@ -80,15 +209,21 @@ def evaluate(rows: list[dict], run_id: str, seen: set[str], invalid: int) -> dic
         if kind == "invalid":
             issue("invalid_event", row)
             continue
-        by_id[row["event_id"]] = row
         # Historical convergence observations are supplemental. The recorder
         # validates individual verdicts and complete fixer rounds separately.
         if kind in ("agent.result", "agent.feedback") and row["metadata"].get("source") == "convergence-history":
             continue
+        if kind == "review.result" and row["metadata"].get("source") in {"review-gate", "convergence-reviewer"}:
+            continue
+        by_id[row["event_id"]] = row
         by_type[kind].append(row)
+    timestamps = {key: trace._utc(row["timestamp"]) for key, row in by_id.items()}
+    for row in by_id.values():
         for key in row["related_event_ids"]:
             if key not in seen or row["event_id"] == key:
                 issue("invalid_link", row)
+            elif key in timestamps and timestamps[key] > timestamps[row["event_id"]]:
+                issue("forward_link", row)
             else:
                 children[key].append(row)
 
@@ -123,6 +258,8 @@ def evaluate(rows: list[dict], run_id: str, seen: set[str], invalid: int) -> dic
             issue("missing_question", row)
 
     for row in by_type["agent.dispatch"]:
+        if row["agent_id"].casefold() == row["parent_agent_id"].casefold():
+            issue("non_independent_delegation", row)
         results = links(row, "agent.result")
         if not any(all(row[k] == r[k] for k in ("agent_id", "parent_agent_id", "task_id")) for r in results):
             issue("missing_agent_result", row)
@@ -133,19 +270,6 @@ def evaluate(rows: list[dict], run_id: str, seen: set[str], invalid: int) -> dic
         if not any(r["agent_id"] == row["parent_agent_id"] and r["task_id"] == row["task_id"]
                    for r in links(row, "acceptance")):
             issue("missing_parent_disposition", row)
-    # A later rejection or another handoff invalidates an earlier final signoff.
-    # Gate observations may be appended by the very audit checking this record.
-    final = None
-    for row in sorted(rows, key=lambda r: r.get("timestamp", "")):
-        kind = row["event_type"]
-        if row["metadata"].get("source") in {"review-gate", "convergence-history", "convergence-reviewer"}:
-            continue
-        if kind == "acceptance" and not row["task_id"] and not targets(row, "agent.result"):
-            final = row if row["outcome"] == "accepted" else None
-        elif kind in ("agent.dispatch", "agent.result", "user.response", "plan.changed", "test.result") or (
-            kind == "review.result" and row["outcome"] == "rejected"
-        ):
-            final = None
     for row in by_type["acceptance"]:
         if not row["rationale"]:
             issue("missing_acceptance_reason", row)
@@ -170,10 +294,13 @@ def evaluate(rows: list[dict], run_id: str, seen: set[str], invalid: int) -> dic
             for review in targets(row, "review.result", "test.result"):
                 if review["outcome"] in {"rejected", "failed", "unavailable"}:
                     issue("contradictory_acceptance", row)
-        elif row["outcome"] in {"rejected", "unverified"} and not links(row, "agent.feedback"):
-            issue("missing_feedback", row)
+        elif row["outcome"] in {"rejected", "unverified"}:
+            if not any(e["agent_id"] == row["agent_id"] and e["task_id"] == row["task_id"]
+                       for e in links(row, "agent.feedback")):
+                issue("missing_feedback", row)
     for row in by_type["agent.feedback"]:
-        if not links(row, "agent.dispatch", "agent.result", "decision"):
+        if not (links(row, "agent.dispatch", "agent.result") or
+                any(e["rationale"] for e in links(row, "decision"))):
             issue("missing_followup", row)
     observed = set()
     for row in by_type["agent.start"] + by_type["agent.stop"]:
@@ -189,6 +316,8 @@ def evaluate(rows: list[dict], run_id: str, seen: set[str], invalid: int) -> dic
             observed.add(match["event_id"])
     for row in by_type["task.completed"]:
         if not any(row["task_id"] and row["task_id"] == r["task_id"] and r["outcome"] == "accepted"
+                   and r["evidence_refs"] and r["agent_id"] and (
+                       not row["agent_id"] or r["agent_id"].casefold() != row["agent_id"].casefold())
                    for r in by_type["review.result"]):
             issue("missing_task_review", row)
 
@@ -199,6 +328,7 @@ def evaluate(rows: list[dict], run_id: str, seen: set[str], invalid: int) -> dic
         meta = row["metadata"]
         kind = "test.result" if meta.get("activity") == "test" else "question.asked"
         matches = [e for e in by_type[kind] if e["event_id"] not in claimed
+                   and (not row["task_id"] or row["task_id"] == e["task_id"])
                    and (not row["agent_id"] or row["agent_id"] == e["agent_id"]) and (
             row["event_id"] in e["related_event_ids"] or
             (meta.get("tool_use_id") and e["metadata"].get("tool_use_id") == meta["tool_use_id"]))]
@@ -213,9 +343,11 @@ def evaluate(rows: list[dict], run_id: str, seen: set[str], invalid: int) -> dic
         ):
             issue("test_exit_mismatch", matched)
 
+    blockers = _approval_blockers(sorted(by_id.values(), key=lambda r: timestamps[r["event_id"]]), by_id)
     return {"schema": "decision-trace-audit/v1", "run_id": run_id,
             "complete": not counts, "status": "incomplete" if counts else "complete",
-            "events": len(seen), "final_acceptance": final is not None and not counts,
+            "events": len(seen), "final_acceptance": not blockers and not counts,
+            "approval_blockers": blockers[:100], "approval_blockers_truncated": len(blockers) > 100,
             "counts": {k: len(v) for k, v in by_type.items() if v},
             "invalid_records": invalid, "gap_counts": dict(counts), "issues": issues,
             "issues_truncated": sum(counts.values()) > len(issues)}
@@ -224,17 +356,31 @@ def evaluate(rows: list[dict], run_id: str, seen: set[str], invalid: int) -> dic
 def final_check(root: Path, marker: dict, intake: dict) -> list[str]:
     """Separate availability from completeness. Honor an explicit opt-out."""
     strict = os.environ.get("CT6_TRACE_REQUIRE_COMPLETE") == "1"
+    # Standalone engineering reviews can run without any pipeline intake or
+    # with only a baseline. Missing intake on a real run must fail closed.
+    state = root / ".architect-team"
     structured = marker.get("engineering_review_contract") == 1 and bool(
-        marker.get("engineering_intake") or intake.get("engineering_objectives"))
+        "engineering_intake" in marker or marker.get("phase") not in (None, "") or marker.get("slug")
+        or set(intake) - {"baseline_sha"} or (not intake and (state / "intake-state.json").exists())
+        or any((state / name).is_dir() and any((state / name).iterdir())
+               for name in ("teammates", "reviews", "solution-requirements", "test-completeness", "bug-fix"))
+    )
     if not (strict or structured):
         return []
-    if marker.get("engineering_intake") and not intake.get("engineering_objectives"):
-        return ["Decision audit cannot reconcile missing bound intake objectives."]
-    if marker.get("run_id") and intake.get("run_id") and marker["run_id"] != intake["run_id"]:
+    if structured and (not marker.get("engineering_intake")
+                       or marker["engineering_intake"] != intake.get("engineering_objectives")):
+        return ["Decision audit cannot reconcile missing bound intake objectives or changed objectives. "
+                "Restore intake-state.json or bind the current objectives and refresh affected evidence."]
+    run_id, intake_id = marker.get("run_id"), intake.get("run_id")
+    if (structured and not run_id) or ((structured or (run_id and intake_id)) and run_id != intake_id):
         return ["Decision audit requires the same run ID in the active marker and intake."]
-    report = reconcile(root, marker.get("run_id"))
+    report = reconcile(root, run_id)
     if report["complete"]:
-        return [] if report["final_acceptance"] else ["Decision audit requires a final lead acceptance linked to independent review and tests."]
+        if report["final_acceptance"]:
+            return []
+        reasons = ", ".join(sorted({b["code"] for b in report["approval_blockers"]}))
+        return ["Decision audit requires a final lead acceptance linked to current independent review and tests "
+                f"({reasons}). Run hooks/decision_trace.py audit --workspace . to inspect approval_blockers."]
     if report["status"] == "disabled" and not strict:
         return []
     details = ", ".join(sorted(report.get("gap_counts", {}))) or report["status"]
