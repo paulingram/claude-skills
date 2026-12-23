@@ -28,16 +28,16 @@ RUNTIME = {
 # Each value names the source contracts covered by bridge.py or ct6.py.
 # Keep these explicit so that a future Claude hook cannot silently disappear.
 HOOKS = {
-    "PreToolUse": {"pretool_skill_gate", "pretool_unilateral_override_guard", "deletion_guard"},
-    "PostToolUse": {"review-gate-task", "pretool_skill_gate"},
-    "SessionStart": {"sessionstart-run-continuity"},
-    "Stop": {"pipeline-completion-audit", "timings_log"},
-    "SubagentStart": {"timings_log"},
-    "SubagentStop": {"teammate-idle-check", "timings_log"},
-    "PreCompact": {"precompact-closeout"},
-    "TaskCreated": {"timings_log"},
-    "TaskCompleted": {"review-gate-task", "timings_log"},
-    "TeammateIdle": {"teammate-idle-check"},
+    "PreToolUse": {"pretool_skill_gate", "pretool_unilateral_override_guard", "deletion_guard", "decision_trace"},
+    "PostToolUse": {"review-gate-task", "pretool_skill_gate", "decision_trace"},
+    "SessionStart": {"sessionstart-run-continuity", "decision_trace"},
+    "Stop": {"pipeline-completion-audit", "timings_log", "decision_trace"},
+    "SubagentStart": {"timings_log", "decision_trace"},
+    "SubagentStop": {"teammate-idle-check", "timings_log", "decision_trace"},
+    "PreCompact": {"precompact-closeout", "decision_trace"},
+    "TaskCreated": {"timings_log", "decision_trace"},
+    "TaskCompleted": {"review-gate-task", "timings_log", "decision_trace"},
+    "TeammateIdle": {"teammate-idle-check", "decision_trace"},
 }
 EVENTS = [event for event in HOOKS if event not in {"TaskCreated", "TaskCompleted", "TeammateIdle"}]
 

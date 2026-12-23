@@ -1,5 +1,14 @@
 # Phase U0 — Intake
 
+**Run-start baseline and platform context.** Before the first artifact write,
+read `skills/team-spawning-and-review-gates/references/baseline-sha-capture.md`.
+Reuse the fresh active marker's immutable `baseline_sha`; propagate it into
+`intake-state.json` and every agent brief. When host hooks are unavailable,
+capture and persist the baseline at entry before work begins. Never recapture
+final HEAD as the baseline. Read the shared platform/engineering and trace
+chapters, inspect supplied skills for each execution surface, and carry version,
+objective, quality, and trace context into every assignment.
+
 The orchestrator captures the persona description, objectives, target, and credentials reference. Persisted at `<cwd>/.architect-team/ux-tests/<persona-slug>/intake.json`:
 
 ```json

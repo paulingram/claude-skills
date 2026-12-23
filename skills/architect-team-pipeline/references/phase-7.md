@@ -1,5 +1,13 @@
 # Phase 7 — Master Review
 
+For a new run carrying `engineering_review_contract: 1`, apply the shared
+platform/engineering discipline to every reviewer and the final synthesis.
+Pass `engineeringReviewContract: 1` to `ct6-converge`, preserve individual
+verdicts, and include `engineering_review` in the master audit. Cover the actual
+integrated diff from `baseline_sha`, including lead changes and new files.
+Record review outcomes and acceptance/feedback in the decision trace. Run the
+completion audit with `--check --final` after final edits and before shipping.
+
 Once all task groups report complete:
 
 1. Walk every commit produced during the build. For each, attribute it to one or more requirements via the coverage map.

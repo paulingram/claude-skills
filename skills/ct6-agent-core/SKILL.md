@@ -72,3 +72,28 @@ Canonical rule: `team-spawning-and-review-gates` `## Direct teammate-to-teammate
 ## Project principles
 
 When `<workspace>/.architect-team/principles.json` exists, the confirmed principles bind your solution: an option that violates one is tagged `violates P-xx (why)` when you present it, and in an autonomous run you choose a fitting option and continue, stopping only when every option violates. Precedence: the user's explicit instruction in this run, then confirmed principles, then CT6 defaults.
+
+## Platform context, engineering acceptance, and decision trace
+
+Before selecting an approach or accepting another agent's work, Read
+`skills/common-pipeline-conventions/references/platform-engineering-discipline.md`.
+Use the most specific supplied platform skill before generic implementation
+guidance; verify current guidance against the actual execution surface and
+runtime version. Carry that context through every delegation. Independently
+review objectives, engineering quality, platform fit, and performance claims for
+both lead-authored and delegated work. Speed never waives the quality floor.
+
+Read `skills/common-pipeline-conventions/references/decision-trace.md` before
+work starts. Record assessments, decisions, questions and their reasons, user
+responses and their impact, assignments, agent results, feedback, acceptance,
+reviews, and test outcomes with linked run/task/agent/decision IDs. Record concise
+outward rationale and evidence, not private internal reasoning or raw secrets.
+The local trace is excluded from Git; cloud export requires a configured opt-in.
+
+Before delegation the lead binds `engineering_objectives` from intake using
+`python3 "${CLAUDE_PLUGIN_ROOT}/hooks/platform_evidence.py" bind --workspace .`. Each producer and reviewer reads
+applicable supplied skills via `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/platform_evidence.py" read --workspace . --source <catalog-path> --agent-id <actor>`.
+Keep one run ID from engagement. Link each return to its assignment, each
+disposition to review evidence, and each observed question or test to its
+semantic record. Before final shipment the lead checks
+`python3 "${CLAUDE_PLUGIN_ROOT}/hooks/decision_trace.py" audit --workspace . --run-id <id>` and final acceptance.

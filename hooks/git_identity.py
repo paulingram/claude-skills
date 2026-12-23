@@ -45,6 +45,11 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+try:
+    from hooks import shipping
+except ImportError:
+    import shipping
+
 STATE_DIRNAME = ".architect-team"
 IDENTITY_FILENAME = "git-identity.json"
 
@@ -270,6 +275,8 @@ def _tokens(segment: str) -> List[str]:
 def _git_subcommand(tokens: List[str]) -> Tuple[Optional[str], List[str]]:
     """``(subcommand, tokens_before_it)`` for the FIRST git invocation in ``tokens``,
     skipping git's global options; ``(None, [])`` when the segment is not git."""
+    if tokens and os.path.basename(tokens[0]) in {"echo", "printf"}:
+        return None, []
     for i, tok in enumerate(tokens):
         if os.path.basename(tok) not in ("git", "git.exe"):
             continue
@@ -304,6 +311,72 @@ def _is_wrapper_segment(tokens: List[str]) -> bool:
         if os.path.basename(tok) == WRAPPER_MARKER:
             return "git" in tokens[i + 1:]
     return False
+
+
+def direct_shipping_roots(command: str, cwd: str) -> list[Path]:
+    """Resolve ordinary commit and push commands, including git -C and subdirectories."""
+    roots = []
+    directory = Path(cwd)
+    for seg in _segments(command):
+        tokens = _tokens(seg)
+        if tokens[:1] == ["cd"] and len(tokens) >= 2:
+            directory = directory / Path(tokens[-1]).expanduser()
+            continue
+        sub, prefix = _git_subcommand(tokens)
+        if sub not in {"commit", "push", "merge"} or _is_wrapper_segment(tokens):
+            continue
+        operands = tokens[tokens.index(prefix[0]) + len(prefix) + 1:]
+        # An option-like commit message is data. Recognize only unambiguous
+        # previews and the documented single-branch pruning form.
+        if operands[:1] == ["--dry-run"] and "--no-dry-run" not in operands:
+            continue
+        if (sub == "push" and len(operands) == 3 and operands[1] == "--delete"
+                and not operands[0].startswith("-") and not operands[2].startswith("-")):
+            continue
+        root = directory
+        for i, part in enumerate(prefix):
+            if part == "-C" and i + 1 < len(prefix):
+                root = root / prefix[i + 1]
+            elif part.startswith("-C") and len(part) > 2:
+                root = root / part[2:]
+        if sub != "merge":
+            roots.extend((Path(cwd), worktree_root(root)))
+        if sub in {"push", "merge"}:
+            roots.extend(linked_sources(root, operands))
+    return roots
+
+
+def linked_sources(cwd, operands: list[str]) -> list[Path]:
+    """A push/merge from main may explicitly name a linked run branch."""
+    result = _run_git(["worktree", "list", "--porcelain", "-z"], str(cwd))
+    if not result or result.returncode:
+        return []
+    sources = {arg.lstrip("+").partition(":")[0].removeprefix("refs/heads/") for arg in operands}
+    all_refs = bool(sources & {"--all", "--branches", "--mirror"}) or any("*" in ref for ref in sources)
+    # Git permits revision expressions on the source side of a refspec.
+    # A linked run still owns its branch when spelled run^0 or run~1.
+    named_refs = {re.split(r"\^|~|@\{", source, maxsplit=1)[0] for source in sources}
+    roots = []
+    current = worktree_root(cwd)
+    for block in result.stdout.split("\0\0"):
+        fields = dict(f.partition(" ")[::2] for f in block.split("\0") if f)
+        if not fields.get("worktree"):
+            continue
+        branch = fields.get("branch", "").removeprefix("refs/heads/")
+        commit = fields.get("HEAD", "")
+        if all_refs or branch in named_refs or any(len(ref) >= 7 and commit.startswith(ref) for ref in named_refs):
+            path = Path(fields["worktree"])
+            if path.resolve() != current:
+                roots.append(path)
+    return roots
+
+
+def worktree_root(cwd) -> Path:
+    """The active worktree owns its review even when identity lives in main."""
+    result = _run_git(["rev-parse", "--show-toplevel"], str(cwd))
+    if result and result.returncode == 0 and result.stdout.strip():
+        return Path(result.stdout.rstrip("\r\n"))
+    return Path(cwd).resolve()
 
 
 def identity_in_command(segment: str) -> Dict[str, str]:
@@ -364,8 +437,27 @@ def run_git_with_identity(cwd, git_args: List[str]) -> int:
         )
         return 2
     try:
+        sub, prefix = _git_subcommand(["git", *git_args])
+        operands = git_args[len(prefix):]
+        if sub in {"push", "merge"}:
+            for source in linked_sources(cwd, operands):
+                if shipping.contract_marker(source):
+                    raise shipping.ShippingError(
+                        f"publish the reviewed branch from {source} or use the reviewed worktree merge helper"
+                    )
+        if sub in {"commit", "push"}:
+            root = worktree_root(cwd)
+            if len(prefix) != 1 and not (
+                len(prefix) == 3 and prefix[1] == "-C" and (Path(cwd) / prefix[2]).resolve() == root
+            ):
+                raise shipping.ShippingError("use --cwd <worktree> without Git configuration overrides")
+            marker = shipping.contract_marker(root)
+            if marker:
+                if sub == "commit":
+                    return shipping.commit(root, marker, args, operands)
+                return shipping.push(root, operands)
         return subprocess.call(["git", *args, *git_args], cwd=str(cwd))
-    except OSError as exc:
+    except (OSError, shipping.ShippingError) as exc:
         print(f"git-identity: could not run git: {exc}", file=sys.stderr)
         return 2
 

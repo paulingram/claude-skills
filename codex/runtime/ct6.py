@@ -15,6 +15,7 @@ from bridge import (
     ROOT,
     Blocked,
     configure,
+    decision_trace,
     pretool_skill_gate,
     require,
     run_hook,
@@ -81,6 +82,13 @@ def task(args):
                 stage.replace(path)
         if timing:
             timings_log.handle_event(dict(event, hook_event_name=timing, task=row), Path.cwd())
+            decision_trace.best_effort_event(dict(event, hook_event_name=timing, task=row), Path.cwd())
+        else:
+            decision_trace.best_effort_record(
+                Path.cwd(), event_type="plan.changed", summary="CT6 task state updated",
+                outcome=row["status"], session_id=sid, task_id=key,
+                agent_id=row.get("owner"), metadata={"source": "codex-task-board"},
+            )
         return row
     finally:
         lock.unlink()

@@ -48,17 +48,43 @@ $(command -v python3 || command -v python) "${CLAUDE_PLUGIN_ROOT}/hooks/git_iden
 
 ## Every commit-authoring command carries the record
 
-`commit`, `merge` and `revert` author commits. Each one a run issues carries the recorded identity EXPLICITLY — the checkout's ambient git config is never relied on (the typo'd or missing config is the case this exists for):
+Use the recorded identity for commit, merge and revert. Every lane in Claude
+and Codex uses the same wrapper for a reviewed commit and each authorized push.
+Pass the **active worktree root** as the workspace, including in linked worktrees.
 
 ```bash
-# the wrapper — injects `-c user.name=… -c user.email=…` from the record; REFUSES (exit 2) when unrecorded
-$(command -v python3 || command -v python) "${CLAUDE_PLUGIN_ROOT}/hooks/git_identity.py" --cwd "<workspace>" git -- -C <repo-root> commit -m "<message>"
-
-# or the explicit pair, read from the record (`git_identity.py status --json`)
-git -C <repo-root> -c user.name="<name>" -c user.email="<email>" commit -m "<message>"
+$(command -v python3 || command -v python) "${CLAUDE_PLUGIN_ROOT}/hooks/git_identity.py" --cwd "<workspace>" git -- commit -m "<message>"
+$(command -v python3 || command -v python) "${CLAUDE_PLUGIN_ROOT}/hooks/git_identity.py" --cwd "<workspace>" git -- push -u origin "<current-branch>"
 ```
 
-The auto-merge helper (`scripts/setup/worktree_lifecycle.py::merge_branch_to_main_and_prune`) reads the same record and authors the merge commit as that person. The Phase 8 / B8 / M7 / D8 / U9 / P9 commit steps each say so.
+Use `-F <message-file>` for longer messages. Honor all no-commit, no-push,
+default-branch and branch-protection rules. The explicit `-c user.name=… -c user.email=…`
+pair from `git_identity.py status --json` is sufficient only for legacy runs.
+
+### Review the exact shipping tree
+
+1. Engage before editing. Preserve the owner's pre-existing changes and staging.
+   Work in a clean linked worktree if the run overlaps their files. Stage only
+   reviewed paths with `git add -- <paths>`. Keep local run state out of Git.
+2. Bind each artifact's SHA256 to the exact bytes. The default Git mode is
+   `100644`. Specify `"mode": "100755"` for executables and `"mode": "120000"`
+   for in-workspace symlinks, hashing the link text. Bind removals with
+   `"deleted": true`. Resolve filter or line-ending differences before shipping.
+3. The wrapper isolates the staged tree in a temporary index, excludes unchanged
+   prior staging, runs the final audit and compares the resulting commit tree.
+   On drift, stop and retain local work. Repeat affected tests and independent
+   review. Never clear another person's index to pass this gate.
+4. Each push rechecks the reviewed tree against the committed objects and pins
+   the published commit ID. The automatic merge helper also checks the reviewed
+   branch and merged tree before pushing. When the target advanced, integrate it
+   and re-review before retrying. A failed check blocks publication and pruning.
+
+For a required **local** development checkpoint (for example a B2 failing
+reproduction), set the actual phase in the active marker and use
+`git_identity.py git -- commit --intermediate -m "<message>"`. This option is
+available only in development phases before a master audit. It preserves
+prior staging and grants no permission to push. The final review covers the
+whole run from the recorded baseline, including those earlier commits.
 
 ## Enforcement — `hooks/pretool_skill_gate.py` Arm 4
 
@@ -84,4 +110,4 @@ The arm proves a record EXISTS and that every commit CARRIES it; it cannot prove
 
 ## From the constitution stub (moved v4.1.2)
 
-The rule: a run commits as the PERSON driving it, and the tool never decides who that is. The front door resolves it once per checkout (`hooks/git_identity.py resolve`): a recorded `<main-worktree>/.architect-team/git-identity.json` is used silently; a candidate from local/global git config is CONFIRMED with the user first; nothing found means the user is ASKED for name + email — a domain gate, never a hardcoded default, never the user's git config rewritten. Every commit-authoring command then carries the record explicitly (the `git_identity.py git --` wrapper or `-c user.name=… -c user.email=…`), and `pretool_skill_gate.py` Arm 4 refuses one that lacks or contradicts it during an active run (`CT6_GIT_IDENTITY_GATE_DISABLED` is the human's lever).
+The rule: a run commits as the PERSON driving it, and the tool never decides who that is. The front door resolves it once per checkout (`hooks/git_identity.py resolve`): a recorded `<main-worktree>/.architect-team/git-identity.json` is used silently; a candidate from local/global git config is CONFIRMED with the user first; nothing found means the user is ASKED for name + email — a domain gate, never a hardcoded default, never the user's git config rewritten. Every reviewed commit and push then uses the `git_identity.py git --` wrapper, and `pretool_skill_gate.py` Arm 4 refuses one that lacks or contradicts it during an active run (`CT6_GIT_IDENTITY_GATE_DISABLED` is the human's lever).

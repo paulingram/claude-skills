@@ -138,6 +138,22 @@ def append(workspace: Path | str, **fields: Any) -> dict[str, Any]:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(rec, sort_keys=True) + "\n")
+    # Keep the homepage's legacy ledger contract while also feeding the shared
+    # rotating trace. Its writer redacts/bounds content and never changes the
+    # result of this existing decision entry point on a logging failure.
+    try:
+        try:
+            from hooks.decision_trace import best_effort_record
+        except ImportError:
+            from decision_trace import best_effort_record
+        best_effort_record(
+            workspace, event_type="decision", summary=rec["summary"],
+            content_excerpt=json.dumps({"chosen": rec["chosen"], "rejected": rec["rejected"]}),
+            evidence_refs=rec["refs"], run_id=rec["run_id"], outcome="recorded",
+            metadata={"source": "decisions-ledger"},
+        )
+    except Exception:
+        print("[CT6 trace] decision trace unavailable; legacy ledger entry preserved", file=sys.stderr)
     return rec
 
 

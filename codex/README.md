@@ -2,6 +2,56 @@
 
 Use this package with the **local Codex CLI**. It keeps CT6 in one repository and builds a separate Codex marketplace from the same version, playbooks, evidence schema, scripts and review workflow. The Claude installation still uses the repository root.
 
+## Platform guardrails and local trace
+
+The shared rules load supplied platform skills before generic implementation
+guidance and verify current documentation against the actual runtime version.
+New runs require independent objective, engineering-quality, platform-fit, and
+performance evidence for task and final reviews, including lead-authored work.
+Reviews bind to the current artifacts; a stale pass cannot approve later edits.
+
+Decision events and lifecycle metadata are written locally under
+`.architect-team/traces/`, excluded from Git, with size/time rotation and local
+archives. Semantic records cover assessments, questions and reasons, user
+answers and impact, agent assignments/results/feedback, acceptance, reviews, and
+tests. Hooks capture metadata, so agents must explicitly write the semantic
+records. Use `hooks/decision_trace.py status`, `tail`, and `archive` from the
+installed plugin root with `--workspace` naming the target project.
+
+CT6 worktree cleanup first retains traced runs' complete local runtime evidence
+under the main checkout's `.architect-team/traces/worktree-archives/`. If that
+preservation fails, cleanup leaves the run checkout and branch in place. The
+archives stay local and excluded from Git; see the trace guide for review.
+
+Cloud export defaults off. Copy the committed
+`.architect-team-trace.example.json` to the project's local
+`.architect-team/trace-config.json`, set the real existing destination, and
+explicitly enable cloud export and the selected destination. AWS uses the
+existing AWS CLI credential chain; Azure and GCP use existing CLI logins. Azure's
+configured DCR stream must accept `TimeGenerated` (datetime), `EventId` (string),
+and `Event` (dynamic). Run `hooks/decision_trace.py export --workspace <project>`
+to export. Confirmed API acknowledgements are checkpointed; uncertain outcomes
+require explicit retry and are never reported as guaranteed delivery.
+
+See the shared [platform discipline](../skills/common-pipeline-conventions/references/platform-engineering-discipline.md)
+and [decision trace](../skills/common-pipeline-conventions/references/decision-trace.md)
+for the operational contract. Local hook trust is still required; this does not
+enable local hooks inside cloud-orchestrated ChatGPT Work.
+
+## Confirm the release
+
+Use the active marker's run ID in intake and child sessions. Run
+`python3 "$CT6_ROOT/hooks/platform_evidence.py" bind --workspace .` after
+recording engineering objectives. Each actor reads the applicable platform
+guidance and references. The final decision audit checks linked returns,
+reviewer independence, parent dispositions and the latest lead acceptance.
+The [process map](../docs/CT6-Process-Map.html) follows all six entry routes.
+
+From the source checkout, `python3 scripts/evals/verify_hosts.py` runs offline
+contract checks across both packages with disposable platform fixtures.
+`python3 codex/verify.py "$MARKET"` exercises local Codex discovery in an
+isolated home. Neither step signs in to a project or changes global hook trust.
+
 ## 1. Check the local CLI
 
 Use Git, Python 3.10+, Node 20.19+ and a POSIX shell. The [Codex CLI](https://developers.openai.com/codex/cli/) needs plugin and hook support. Sign in to Codex before starting a session. Cloud-orchestrated ChatGPT Work does not run local plugin hooks.

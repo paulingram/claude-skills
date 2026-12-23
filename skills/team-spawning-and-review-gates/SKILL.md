@@ -8,6 +8,16 @@ user-invocable: false
 
 The orchestrator's parallelism only works if every teammate has crisp boundaries and the review gates have evidence to enforce. This skill defines both.
 
+## Platform and decision context in every brief
+
+Before dispatch, Read `skills/common-pipeline-conventions/references/platform-engineering-discipline.md`
+and `skills/common-pipeline-conventions/references/decision-trace.md`. Supply the
+original objective, acceptance criteria, execution surfaces, version evidence,
+exact applicable skill/reference sources, invariants, owned scope, and expected
+checks. Include run/task/agent/parent-agent/decision identifiers for the trace.
+Record assignments, returned results, feedback, and acceptance separately. The
+lead's own work receives the same independent engineering review as worker work.
+
 ## Operating context (v1.0.0) — for teammate agents
 
 This section is the canonical long-lived-teammate framing every teammate agent in the architect-team pipeline references. Each `agents/*.md` body carries a one-line pointer here rather than re-stating the paragraph; this file is the single source of truth, so wording changes ship in one place.

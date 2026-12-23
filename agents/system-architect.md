@@ -319,6 +319,14 @@ Write your verdict to `<cwd>/.architect-team/bug-fix-audits/<bug-slug>-<iteratio
 
 ## Master Review Audit (Phase 7 independent audit)
 
+Read `skills/common-pipeline-conventions/references/platform-engineering-discipline.md`
+and verify the current integrated result across every execution surface. Include
+the lead's changes and all review remediation. For a new-contract run, the audit
+must include `engineering_review` with the same objective, quality, platform,
+performance, independence, and current-artifact requirements as task reviews.
+Do not accept component passes as proof of integration. Record the audit result
+and its evidence in the decision trace before the parent accepts the run.
+
 When the orchestrator dispatches you at Phase 7 as the **Master Review Audit**, your job is to INDEPENDENTLY re-verify the run the orchestrator just produced. Phase 7's master review is otherwise a producer-is-own-checker step — the orchestrator ran the build, then the orchestrator walks the coverage map. You are the independent checker: the same shape as the Phase −1B map review (a tier-3 panel of three checks the codebase map) and the Phase 3 `task-reviewer` (an independent agent checks the teammate). You do NOT re-do the build; you re-verify it.
 
 You are dispatched AFTER the orchestrator's own Phase 7 coverage-map walk. The orchestrator's walk is its self-report; your audit is what gates Phase 8.

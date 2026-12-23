@@ -45,11 +45,11 @@ def _run_stop(script: Path, workspace: Path, payload: dict,
     )
 
 
-def _run_check(script: Path, workspace: Path) -> subprocess.CompletedProcess[str]:
+def _run_check(script: Path, workspace: Path, *, final: bool = False) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     env.pop(rc.DISABLE_ENV, None)
     return subprocess.run(
-        [sys.executable, str(script), "--check"],
+        [sys.executable, str(script), "--check", *(["--final"] if final else [])],
         text=True, capture_output=True, cwd=str(workspace), env=env,
     )
 
@@ -101,11 +101,21 @@ def test_active_marker_clean_worklist_blocks_stop(script: Path, workspace: Path)
     assert "mark-complete" in hook_text(r)
 
 
-def test_complete_marker_allows_stop(script: Path, workspace: Path) -> None:
+@pytest.mark.parametrize("legacy", [True, False], ids=["legacy", "new-contract"])
+def test_completed_marker_respects_review_contract(script: Path, workspace: Path, legacy: bool) -> None:
     _at(workspace)
-    rc.engage_marker(workspace, "architect-team-pipeline")
+    marker = rc.engage_marker(workspace, "architect-team-pipeline")
+    if legacy:
+        marker.pop("engineering_review_contract")
+        marker.pop("baseline_sha")
+        rc.marker_path(workspace).write_text(json.dumps(marker), encoding="utf-8")
     rc.mark_complete(workspace)
-    assert allowed(_run_stop(script, workspace, {}))
+    result = _run_stop(script, workspace, {})
+    if legacy:
+        assert allowed(result)
+    else:
+        assert blocked(result), "a completed status cannot replace required new-contract evidence"
+        assert "master engineering review" in hook_text(result)
 
 
 def test_check_mode_ignores_lifecycle(script: Path, workspace: Path) -> None:
@@ -123,11 +133,13 @@ def test_kill_switch_restores_legacy(script: Path, workspace: Path) -> None:
     assert allowed(r)
 
 
-def test_malformed_marker_fails_open(script: Path, workspace: Path) -> None:
+def test_malformed_marker_cannot_downgrade_review_policy(script: Path, workspace: Path) -> None:
     p = rc.marker_path(workspace)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text("{broken", encoding="utf-8")
-    assert allowed(_run_stop(script, workspace, {}))
+    for result in (_run_stop(script, workspace, {}), _run_check(script, workspace, final=True)):
+        assert blocked(result), "unreadable policy cannot be assumed to be a historical run"
+        assert "engineering_review_contract: cannot read active-run marker" in hook_text(result)
 
 
 # --- sanctioned pauses still win ---------------------------------------------

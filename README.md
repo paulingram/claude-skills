@@ -15,7 +15,7 @@
           ██    ██      ██   ██ ██  ██  ██           ██ ██  ██ ██
           ██    ███████ ██   ██ ██      ██      ███████ ██ ██   ██
 
-                        ─── C T 6 ───   v 4 . 1 . 7
+                        ─── C T 6 ───   v 4 . 2 . 0
 ```
 
 > **CLAUDE TEAM SIX (CT6)** — spec-to-production multi-agent coding pipeline
@@ -36,9 +36,9 @@
 > `/architect-team`, `/architect-team:bug-fix`, `/architect-team:mini`,
 > `/architect-team:inject`). CLAUDE TEAM SIX is the user-facing name.
 
-![version](https://img.shields.io/badge/version-4.1.7-2563EB?style=flat-square)
+![version](https://img.shields.io/badge/version-4.2.0-2563EB?style=flat-square)
 ![license](https://img.shields.io/badge/license-MIT-3FB950?style=flat-square)
-![tests](https://img.shields.io/badge/tests-9011%20passing-3FB950?style=flat-square)
+![tests](https://img.shields.io/badge/tests-9400%20passing-3FB950?style=flat-square)
 ![claude code](https://img.shields.io/badge/Claude%20Code-plugin-7C3AED?style=flat-square)
 
 ## Install and run CT6 in Codex
@@ -70,6 +70,52 @@ $architect-team:ct6-architect-team-setup --check-only
 The first prompt reports project status. The second checks dependencies. To install missing prerequisites, run the setup prompt again without `--check-only`.
 
 **Before starting a pipeline**, check the Git defaults. Some commands commit, push or merge automatically. The [Codex guide](codex/README.md) includes a local-only feature example, named agent setup, troubleshooting and uninstall steps.
+
+## Follow a request through the factory
+
+Open the [interactive process map](docs/CT6-Process-Map.html) in a browser
+after checkout. Select an input, follow the phase handoffs and correction
+loops, and open the underlying skill files. Print for the overview, six
+individual pipelines and shared controls. The map works offline. Source links
+open the corresponding files on GitHub.
+
+Before dispatch, bind objectives and supplied skills with
+`hooks/platform_evidence.py`. Use `hooks/decision_trace.py audit` to reconcile
+individual decisions and returns. The guarded Git commands verify the proposed
+tree, resulting commit and exact object sent to the remote. These are local
+factory controls. A user with direct Git access can work outside them.
+
+## Platform guidance, engineering review, and decision trace
+
+All agents read the supplied skills for the execution platform before choosing
+an implementation. They record the actual runtime/API version, check current
+compatible official guidance, and review objective coverage, engineering
+quality, platform fit, and any claimed performance improvement independently.
+The lead's own changes receive the same scrutiny. Fresh runs carry a versioned
+review contract; artifact bindings and the complete final Git diff prevent an
+old or partial review from approving later changes.
+
+See the shared [platform and engineering discipline](skills/common-pipeline-conventions/references/platform-engineering-discipline.md)
+and [review evidence contract](skills/team-spawning-and-review-gates/references/review-gate-evidence-file.md).
+These rules ship through both the Claude Code source and generated Codex package.
+
+The [decision trace](skills/common-pipeline-conventions/references/decision-trace.md)
+records operational assessments, choices, necessary questions and answers, agent
+assignments/results/feedback, acceptance, reviews, and tests. Local JSONL logs
+rotate by date and size and archive under `.architect-team/traces/`; logs and
+local configuration are excluded from Git. Hooks capture lifecycle metadata;
+agents explicitly record semantic events with linked identifiers and evidence.
+Before CT6 removes a traced run worktree, it retains the complete local runtime
+evidence under the main checkout's `.architect-team/traces/worktree-archives/`.
+A preservation failure leaves the worktree and branch available for recovery.
+
+AWS CloudWatch Logs, Azure Monitor Logs Ingestion, and GCP Cloud Logging are
+optional explicit destinations using existing CLI authentication. Start from
+[.architect-team-trace.example.json](.architect-team-trace.example.json), copy it
+to the target project's `.architect-team/trace-config.json`, and configure the
+existing destination before enabling cloud export. No cloud resources or
+background upload process are created. Review the trace guide for provider
+schemas, redaction, archive/export commands, delivery ambiguity, and host limits.
 
 ## Claude Code
 
@@ -109,13 +155,17 @@ the current release's spotlight, below.
 
 ```
 ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
-█▓▒░  ◆  NEW IN v4.1.7  ◆  ░▒▓█
+█▓▒░  ◆  NEW IN v4.2.0  ◆  ░▒▓█
 ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
 ```
 
-### v4.1.7 — deletion-guard-heredoc-programs: a heredoc is a program only when an interpreter runs it
+### v4.2.0 — Platform review and operational evidence
 
-A command that wrote a pytest file with `cat > tests/x.py <<'EOF'` was asking for confirmation because the file's body carried `fx["planned"].unlink()`: v4.1.6 parsed every here-document in a command as Python once any segment invoked python, so a test being written was read as a script being run. Each heredoc is now paired with the command feeding it, and its body is read as code only when that command is an interpreter taking its program from stdin. `python3 -` or bare `python3` parses it as Python; `bash` / `sh` with no script runs it through the guard as commands, closing the blind spot where a heredoc'd shell script's `rm` was invisible; a script path, `-c`, `-m`, `cat`, `tee` or `git commit -F -` makes it data. A here-string is no longer mistaken for a heredoc, and a bare `<<` owns its delimiter. Thirty tests, the reported command verbatim among them.
+The factory now uses supplied platform skills and checks current guidance against the deployed runtime. The lead binds objectives at intake. Independent reviewers check the same objectives, changed files, engineering quality and platform fit. A speed target requires comparable measurements and a correctness check.
+
+The local decision history connects questions, answers, agent returns, corrections, test results and acceptance. Worktrees inherit project logging choices. Archived events can reach configured AWS, Azure or GCP destinations through the explicit exporter. Runtime data stays out of product commits.
+
+Final delivery reconciles individual verdicts and verifies the Git tree that will ship. Both host packages use the same checks. The [process map](docs/CT6-Process-Map.html) follows six routes across the shared skills.
 
 Full detail in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/RELEASE_HISTORY.md`](docs/RELEASE_HISTORY.md).
 
@@ -1327,7 +1377,9 @@ escalates to the human.
 python -m pytest -v
 ```
 
-Tests validate: plugin/marketplace JSON; all 60 skill frontmatters (`user-invocable: false` on the 57 internal skills); all 39 agent frontmatters (tool + model names — `TaskList` / `TaskUpdate`, never `TodoWrite`; the role split; the `ct6-agent-core` preload with no compiled boilerplate block left in any body, guarded by `sync_agent_boilerplate.py --check`); all 30 commands; the v3.31.0 instruction-compliance lint (`tests/test_instruction_compliance.py` — the deterministic engine's enforced zero-findings gate across all 132 in-scope instruction files, plus the uniform 1024-char raw-description cap for agents + commands and the v4.0.0 dead-pointer / dead-heading / chapter-over-budget checks; tests read the SURFACE an agent receives via `tests/helpers/surfaces.py`, so wording pins hold wherever the words live); hooks.json wiring for all ten trigger events (PreToolUse + PostToolUse + SubagentStop + Stop + the v1.0.0 TaskCompleted + TeammateIdle + the v3.18.0 PreCompact + the v3.30.0 SessionStart + the v4.0.0 SubagentStart + TaskCreated); hook script logic (review-gate + teammate-idle share one `review_evidence_schema` module — evidence schema v7: 17 self-review fields + the independent `task-reviewer` verdict; the `pretool_unilateral_override_guard` PreToolUse hook; the `pipeline-completion-audit` Stop hook incl. the master-review audit check and the v3.56.0 completion lock — its placement above every agent-written release path, the four kill-switches, teammate owner-scoping, and the block-vs-fail-open split of the `hooks/open_work.py` substrate, plus the v3.64.0 abandonment discrimination (inherited-stale tasks surface, never block; the retire surface refuses live tasks without --force); path-traversal sanitization); cross-component consistency (the two evidence hooks cannot drift; the Stop hook's origin set matches the pipeline; no unregistered skills/agents/commands); the setup + MemPalace install scripts; the `scripts/notify/notify.py` notifier (config load/validate, Gmail + SendGrid message construction with mocked transport, event dispatch, secret resolution, CLI + failure isolation) and its pipeline wiring; the v1.0.0 teams-mode detection helper (`scripts/setup/teams_mode.py`) + the cross-session lock layer (`hooks/locks.py`); the v1.1.0 worktree-aware state-resolution helper (`scripts/setup/worktree_paths.py`) including the cross-worktree lock-coordination integration test (acquire from a real `git worktree add`-created worktree blocks an intersecting acquire from main with the default `locks_dir`); the v1.2.0+v1.3.0+v3.6.0 worktree-lifecycle helper (`scripts/setup/worktree_lifecycle.py`) including `create_run_worktree` (now at the v3.6.0 hidden per-project container layout `<parent>/.<repo>-worktrees/<slug>/`) + collision handling, `current_worktree_is_run` True / False detection, `current_run_slug` extraction, `cleanup_run_worktree` with + without branch removal, the v1.3.0 auto-cleanup helpers (`list_merged_architect_team_worktrees` with `exclude_current` safeguard; `cleanup_merged_worktrees` with `dry_run` preview; end-to-end cleanup-only-removes-merged), and the v3.6.0 `finalize_run_worktree` end-of-run merge check (remove-when-merged / warn-when-unmerged / no-op-on-non-run-branch) + dual-layout (old-flat + new-container) slug derivation & sweep, and the v3.7.0 auto-merge-to-main helpers (`list_run_branches` per-branch merged / cleanly-mergeable status excluding non-architect-team branches; `merge_branch_to_main_and_prune` clean-merge→push→delete-branch→remove-worktree with conflict-abort-changes-nothing and never-`--force` safety)) — all exercising real `git init` + `git worktree add` fixtures with no git mocks; and the no-arbitrary-timers, diagnostic-research, MemPalace-integration, integration-testing, expensive-verification, editability-completeness, readme-styling, design-baseline-migration, visual-verification-team, producer-checker-enforcement, mempalace-mine-syntax, documentation-currency, project-email-notifications, ui-interaction-fidelity, email-testing, proposal-refiner, ux-test-builder, bug-fix-pipeline, code-path-witness, mini-architect-team-pipeline, agent-teams-mode, scope-discipline (v1.4.0 — `tests/test_scope_discipline.py` audits the canonical `## Scope discipline` section in `common-pipeline-conventions/SKILL.md`, the 6 parity-implying verbs documented in the section + the bug-classifier action-verb section, the 3 pipeline body references, the prompt-refiner 6th `scope-fidelity` axis + grade-schema, the proposal-refiner Phase R2 documentation of the axis + new weights, and the system-architect Master Review Audit + Phase 2 architect brief scope-narrowing checks), and playwright-suite-intuition-lifecycle (v3.65.0 — the `intuition-map-lifecycle` ensure/grow/bug-path-upsert engine, the `suite-manifest.json` schema engine + `verify-suite-manifest` with default-deny prod safety, the 8 thin lane hooks, and the run-driving registry additions — 4 new test files), and executed-diagnosis-and-no-limits (v3.66.0 — the `verify-diagnosis-falsified` tool + the `_audit_diagnosis_falsified` Stop arm, the `verification-planning` skill + the `stuck-without-verification-plan` gap, and the no-self-imposed-limits corpus sweep — 3 new test files), and git-commit-identity (v3.67.0 — the `hooks/git_identity.py` substrate against real git fixtures, the Arm-4 gate matrix, the merge helper's author, the six front-door pins, and the maintainer-identity sweep — 1 new test file), and claude-5-modernization (v4.0.0 — the task-tools floor + both task-dir layouts + the advisory degrade, the constitution split with its `references/INDEX.md` declarations and `verify-required-reads`, the `ct6-agent-core` preload inverse contract, `--split role`, the review tiers + the `ct6-converge` workflow, the conditional plugin tier with its native fallback, the deletion guard + soft delete, project principles + `verify-principles-respected`, the test index + selector, sample-first, page publishing, the homepage + timing log + decisions ledger, and the instruction budget) disciplines, and quiet-holds-and-the-users-release (v4.1.0 — the Stop hold channel contract in `tests/test_stop_hold_channel.py`, the `/architect-team:unlock` engine, Arm 5, the override-guard arm and the waiver rules in `tests/test_completion_unlock.py`, the converge-record read in `tests/test_converge_gate.py` — 3 new test files), and hold-channel-harness-pin (v4.1.1 — `tests/test_hold_channel_pin.py`). **9011 tests pass (+ 2 skipped, 0 failed, across 278 top-level test files — disk-anchored via `git ls-files 'tests/test_*.py'`; measured on linux/py3.13 at v4.1.6 and recorded as `docs/measurements/2026-11-12-v4.1.6-suite.json` as the release's closing act; the skip profile varies by host — a host without PyYAML reports the PyYAML-gated skips in addition).**
+Tests validate: plugin/marketplace JSON; all 60 skill frontmatters (`user-invocable: false` on the 57 internal skills); all 39 agent frontmatters (tool + model names — `TaskList` / `TaskUpdate`, never `TodoWrite`; the role split; the `ct6-agent-core` preload with no compiled boilerplate block left in any body, guarded by `sync_agent_boilerplate.py --check`); all 30 commands; the v3.31.0 instruction-compliance lint (`tests/test_instruction_compliance.py` — the deterministic engine's enforced zero-findings gate across all 132 in-scope instruction files, plus the uniform 1024-char raw-description cap for agents + commands and the v4.0.0 dead-pointer / dead-heading / chapter-over-budget checks; tests read the SURFACE an agent receives via `tests/helpers/surfaces.py`, so wording pins hold wherever the words live); hooks.json wiring for all ten trigger events (PreToolUse + PostToolUse + SubagentStop + Stop + the v1.0.0 TaskCompleted + TeammateIdle + the v3.18.0 PreCompact + the v3.30.0 SessionStart + the v4.0.0 SubagentStart + TaskCreated); hook script logic (review-gate + teammate-idle share one `review_evidence_schema` module — evidence schema v7: 17 self-review fields + the independent `task-reviewer` verdict; the `pretool_unilateral_override_guard` PreToolUse hook; the `pipeline-completion-audit` Stop hook incl. the master-review audit check and the v3.56.0 completion lock — its placement above every agent-written release path, the four kill-switches, teammate owner-scoping, and the block-vs-fail-open split of the `hooks/open_work.py` substrate, plus the v3.64.0 abandonment discrimination (inherited-stale tasks surface, never block; the retire surface refuses live tasks without --force); path-traversal sanitization); cross-component consistency (the two evidence hooks cannot drift; the Stop hook's origin set matches the pipeline; no unregistered skills/agents/commands); the setup + MemPalace install scripts; the `scripts/notify/notify.py` notifier (config load/validate, Gmail + SendGrid message construction with mocked transport, event dispatch, secret resolution, CLI + failure isolation) and its pipeline wiring; the v1.0.0 teams-mode detection helper (`scripts/setup/teams_mode.py`) + the cross-session lock layer (`hooks/locks.py`); the v1.1.0 worktree-aware state-resolution helper (`scripts/setup/worktree_paths.py`) including the cross-worktree lock-coordination integration test (acquire from a real `git worktree add`-created worktree blocks an intersecting acquire from main with the default `locks_dir`); the v1.2.0+v1.3.0+v3.6.0 worktree-lifecycle helper (`scripts/setup/worktree_lifecycle.py`) including `create_run_worktree` (now at the v3.6.0 hidden per-project container layout `<parent>/.<repo>-worktrees/<slug>/`) + collision handling, `current_worktree_is_run` True / False detection, `current_run_slug` extraction, `cleanup_run_worktree` with + without branch removal, the v1.3.0 auto-cleanup helpers (`list_merged_architect_team_worktrees` with `exclude_current` safeguard; `cleanup_merged_worktrees` with `dry_run` preview; end-to-end cleanup-only-removes-merged), and the v3.6.0 `finalize_run_worktree` end-of-run merge check (remove-when-merged / warn-when-unmerged / no-op-on-non-run-branch) + dual-layout (old-flat + new-container) slug derivation & sweep, and the v3.7.0 auto-merge-to-main helpers (`list_run_branches` per-branch merged / cleanly-mergeable status excluding non-architect-team branches; `merge_branch_to_main_and_prune` clean-merge→push→delete-branch→remove-worktree with conflict-abort-changes-nothing and never-`--force` safety)) — all exercising real `git init` + `git worktree add` fixtures with no git mocks; and the no-arbitrary-timers, diagnostic-research, MemPalace-integration, integration-testing, expensive-verification, editability-completeness, readme-styling, design-baseline-migration, visual-verification-team, producer-checker-enforcement, mempalace-mine-syntax, documentation-currency, project-email-notifications, ui-interaction-fidelity, email-testing, proposal-refiner, ux-test-builder, bug-fix-pipeline, code-path-witness, mini-architect-team-pipeline, agent-teams-mode, scope-discipline (v1.4.0 — `tests/test_scope_discipline.py` audits the canonical `## Scope discipline` section in `common-pipeline-conventions/SKILL.md`, the 6 parity-implying verbs documented in the section + the bug-classifier action-verb section, the 3 pipeline body references, the prompt-refiner 6th `scope-fidelity` axis + grade-schema, the proposal-refiner Phase R2 documentation of the axis + new weights, and the system-architect Master Review Audit + Phase 2 architect brief scope-narrowing checks), and playwright-suite-intuition-lifecycle (v3.65.0 — the `intuition-map-lifecycle` ensure/grow/bug-path-upsert engine, the `suite-manifest.json` schema engine + `verify-suite-manifest` with default-deny prod safety, the 8 thin lane hooks, and the run-driving registry additions — 4 new test files), and executed-diagnosis-and-no-limits (v3.66.0 — the `verify-diagnosis-falsified` tool + the `_audit_diagnosis_falsified` Stop arm, the `verification-planning` skill + the `stuck-without-verification-plan` gap, and the no-self-imposed-limits corpus sweep — 3 new test files), and git-commit-identity (v3.67.0 — the `hooks/git_identity.py` substrate against real git fixtures, the Arm-4 gate matrix, the merge helper's author, the six front-door pins, and the maintainer-identity sweep — 1 new test file), and claude-5-modernization (v4.0.0 — the task-tools floor + both task-dir layouts + the advisory degrade, the constitution split with its `references/INDEX.md` declarations and `verify-required-reads`, the `ct6-agent-core` preload inverse contract, `--split role`, the review tiers + the `ct6-converge` workflow, the conditional plugin tier with its native fallback, the deletion guard + soft delete, project principles + `verify-principles-respected`, the test index + selector, sample-first, page publishing, the homepage + timing log + decisions ledger, and the instruction budget) disciplines, and quiet-holds-and-the-users-release (v4.1.0 — the Stop hold channel contract in `tests/test_stop_hold_channel.py`, the `/architect-team:unlock` engine, Arm 5, the override-guard arm and the waiver rules in `tests/test_completion_unlock.py`, the converge-record read in `tests/test_converge_gate.py` — 3 new test files), and hold-channel-harness-pin (v4.1.1 — `tests/test_hold_channel_pin.py`). **Release results are tracked in the [changelog](CHANGELOG.md) and [suite measurements](docs/measurements/).** PyYAML-dependent tests require PyYAML.
+
+Run `python scripts/evals/verify_hosts.py` to exercise the original plugin and a fresh Codex build across disposable Bauplan, Snowflake and Linux projects. This checks the factory's contract against synthetic local guidance and benchmark fixtures. Live warehouse jobs, a hosted model session and cloud ingestion require the corresponding configured runtime.
 
 ### Bumping versions
 

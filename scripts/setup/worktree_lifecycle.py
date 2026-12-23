@@ -155,6 +155,7 @@ from __future__ import annotations
 import argparse
 import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -353,7 +354,30 @@ def cleanup_run_worktree(
     worktree_path: Path,
     remove_branch: bool = False,
 ) -> None:
-    """Remove a run worktree and (optionally) its branch.
+    """Preserve run audit state, then remove the worktree and optional branch.
+
+    The preservation context publishes a private local archive in the main
+    checkout before entering this block and holds the source trace writer lock
+    through removal. Any retention failure leaves the source and branch intact.
+    Historical worktrees without trace state retain their existing behavior.
+    """
+    plugin_root = str(Path(__file__).resolve().parents[2])
+    if plugin_root not in sys.path:
+        sys.path.insert(0, plugin_root)
+    try:
+        from hooks.trace_preservation import preserve_run_audit_state
+    except ImportError as exc:
+        raise RuntimeError(
+            "cleanup_run_worktree: audit preservation helper unavailable; worktree retained"
+        ) from exc
+
+    worktree_path = Path(worktree_path)
+    with preserve_run_audit_state(worktree_path):
+        _remove_preserved_run_worktree(worktree_path, remove_branch)
+
+
+def _remove_preserved_run_worktree(worktree_path: Path, remove_branch: bool) -> None:
+    """Internal removal, called only inside the audit preservation context.
 
     Runs `git worktree remove <path>`. When `remove_branch=True`, also runs
     `git branch -d architect-team/<slug>` where `<slug>` is derived from the
@@ -627,14 +651,13 @@ def finalize_run_worktree(
     if merged:
         try:
             cleanup_run_worktree(worktree_path, remove_branch=True)
-        except RuntimeError:
+        except RuntimeError as exc:
             deferred = (
                 f"Worktree {worktree_path} (branch {branch}) is merged into "
-                f"{against} but could not be auto-removed (likely because it "
-                f"is the current directory). The next run's sweep "
-                f"(cleanup_merged_worktrees) will remove it. To remove it "
-                f"now: git worktree remove {worktree_path} && "
-                f"git branch -d {branch}"
+                f"{against} but cleanup is incomplete: {exc}. Audit evidence "
+                f"remains in the source or its preserved archive. Resolve the failure and "
+                f"retry cleanup_run_worktree from the main checkout so audit "
+                f"preservation completes before removal."
             )
             return {
                 **base,
@@ -795,10 +818,14 @@ def merge_branch_to_main_and_prune(
     against: str = "main",
     remote: str = "origin",
     push: bool = True,
+    *,
+    mini_fast_forward: bool = False,
 ) -> dict:
     """Merge a clean run-branch into <against>, push, and prune (v3.7.0).
 
-    Only acts on cleanly-mergeable `architect-team/*` branches. The flow:
+    Normally acts only on cleanly-mergeable `architect-team/*` branches.
+    Explicit mini_fast_forward handles a reviewed linked mini/* run via
+    --ff-only and retains the worktree through M7 closeout. The normal flow:
       1. Guard: branch must start with `architect-team/`.
       2. Probe clean-mergeability (no working-tree mutation). Conflict ->
          change nothing, return conflict.
@@ -807,8 +834,9 @@ def merge_branch_to_main_and_prune(
       4. When `push`: `git push <remote> <against>`. A rejected push (branch
          protection) STOPS pruning and leaves the work recoverable — NEVER
          --force.
-      5. Delete the branch (local `-d`, and remote when pushed) and remove the
-         worktree (`cleanup_run_worktree`, branch already deleted).
+      5. Preserve audit state and remove the worktree through
+         `cleanup_run_worktree`, then delete local/remote branches. Failed
+         preservation or cleanup stops all pruning and retains the source.
 
     The returned dict ALWAYS carries the keys: merged, pushed, branch_deleted,
     worktree_removed, conflict, reason, branch, worktree_path. Best-effort —
@@ -825,7 +853,8 @@ def merge_branch_to_main_and_prune(
         "worktree_path": worktree_path,
     }
 
-    if not isinstance(branch, str) or not branch.startswith(_BRANCH_PREFIX):
+    prefix = "mini/" if mini_fast_forward else _BRANCH_PREFIX
+    if not isinstance(branch, str) or not branch.startswith(prefix):
         return {**base, "reason": "not-a-run-branch"}
 
     toplevel = _git_show_toplevel()
@@ -834,13 +863,43 @@ def merge_branch_to_main_and_prune(
 
     # Capture the worktree path up front (from porcelain) so pruning still
     # works after the merge, even though the merge runs from <against>.
-    if worktree_path is None:
-        for wt, wt_branch in _parse_worktree_list_porcelain(toplevel):
-            if wt_branch == branch:
-                worktree_path = str(wt)
-                break
-        base["worktree_path"] = worktree_path
+    registered = next((wt for wt, name in _parse_worktree_list_porcelain(toplevel) if name == branch), None)
+    if worktree_path is not None and Path(worktree_path).resolve() != registered:
+        return {**base, "reason": "worktree-branch-mismatch"}
+    worktree_path = str(registered) if registered and registered != toplevel else None
+    base["worktree_path"] = worktree_path
+    if mini_fast_forward and (not worktree_path or not push or against != "main"):
+        return {**base, "reason": "mini-needs-linked-run-and-authorized-main-push"}
 
+    # A clean merge can still introduce unreviewed paths from an advanced
+    # target. Pin the reviewed source and refuse that case before checkout.
+    merge_source = branch
+    reviewed_tree = None
+    source = Path(worktree_path or toplevel)
+    if (source / ".architect-team").is_dir():
+        plugin_root = str(Path(__file__).resolve().parents[2])
+        if plugin_root not in sys.path:
+            sys.path.insert(0, plugin_root)
+        try:
+            from hooks import shipping
+            marker = shipping.contract_marker(source)
+            if marker:
+                merge_source, reviewed_tree = shipping.verified_head(source)
+                current = _git_run(["git", "-C", str(toplevel), "rev-parse", "--verify", f"refs/heads/{branch}"])
+                ancestor = _git_run(["git", "-C", str(toplevel), "merge-base", "--is-ancestor", against, merge_source])
+                if current.stdout.strip() != merge_source or ancestor.returncode:
+                    return {**base, "reason": "integrate-target-and-repeat-review"}
+                if (not _commit_identity_args(toplevel)
+                        or _git_run(["git", "-C", str(toplevel), "diff", "--cached", "--quiet"]).returncode):
+                    return {**base, "reason": "merge-needs-identity-and-clean-index"}
+                prior = marker.get("prior_work") or {}
+                if prior.get("staged") or prior.get("dirty"):
+                    return {**base, "reason": "preserve-pre-existing-worktree-edits"}
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            return {**base, "reason": "shipping-review-failed", "warning": str(exc)}
+
+    if mini_fast_forward and not reviewed_tree:
+        return {**base, "reason": "mini-needs-independent-review"}
     if not _branch_cleanly_mergeable(toplevel, branch, against):
         return {**base, "conflict": True, "reason": "conflict"}
 
@@ -861,8 +920,8 @@ def merge_branch_to_main_and_prune(
             str(toplevel),
             *_commit_identity_args(toplevel),
             "merge",
-            "--no-ff",
-            branch,
+            "--ff-only" if mini_fast_forward else "--no-ff",
+            merge_source,
             "-m",
             f"Merge {branch}",
         ],
@@ -875,13 +934,21 @@ def merge_branch_to_main_and_prune(
 
     merged = {**base, "merged": True}
 
+    push_target = against
+    if reviewed_tree:
+        head = _git_run(["git", "-C", str(toplevel), "rev-parse", "HEAD", "HEAD^{tree}"])
+        ids = head.stdout.splitlines()
+        if head.returncode or len(ids) != 2 or ids[1] != reviewed_tree:
+            return {**merged, "reason": "merge-tree-changed-review-required"}
+        push_target = f"{ids[0]}:refs/heads/{against}"
+
     pushed = False
     if push:
         # Network op — the headline A7 fix: bounded timeout so a hung
         # credential prompt cannot hang the run forever; TimeoutExpired routes
         # to the push-rejected best-effort branch via _git_run's returncode 124.
         push_result = _git_run(
-            ["git", "-C", str(toplevel), "push", remote, against],
+            ["git", "-C", str(toplevel), "push", remote, push_target],
             timeout=_NETWORK_GIT_TIMEOUT,
         )
         if push_result.returncode != 0:
@@ -895,6 +962,8 @@ def merge_branch_to_main_and_prune(
         pushed = True
 
     merged = {**merged, "pushed": pushed}
+    if mini_fast_forward:
+        return {**merged, "reason": "merged-awaiting-mini-closeout"}
 
     # Remove the worktree FIRST — git refuses to delete a branch that is still
     # checked out in a worktree. cleanup_run_worktree(remove_branch=False) so
@@ -904,8 +973,15 @@ def merge_branch_to_main_and_prune(
         try:
             cleanup_run_worktree(Path(worktree_path), remove_branch=False)
             worktree_removed = True
-        except RuntimeError:
-            worktree_removed = False
+        except RuntimeError as exc:
+            return {
+                **merged,
+                "reason": "cleanup-failed-retained",
+                "warning": (
+                    f"Cleanup incomplete; branch pruning stopped: {exc}. "
+                    "Audit evidence remains in the source or its preserved archive."
+                ),
+            }
 
     # Delete the local branch (it's merged, so `-d` succeeds).
     branch_deleted = False
