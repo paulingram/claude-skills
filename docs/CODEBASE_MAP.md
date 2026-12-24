@@ -113,7 +113,10 @@ note: >-
 >
 > _(Historical refresh, v2.8.0, 2026-06-01T18:00 — No standing-red discipline; v2.7.0 pattern propagation / v2.6.0 live-data wiring / v2.5.0 in-flight clarification / v2.4.0 external-state assertion refreshes earlier the same day.)_
 
-See the [interactive process map](CT6-Process-Map.html) for phase routing.
+Open the [pipeline explorer](CT6-Pipeline-Explorer.html) for example decisions
+and the [process map](CT6-Process-Map.html) for phase routing and skill lookup.
+Both work offline. [Explore locally](../README.md#explore-locally) covers
+the optional two-page server in `scripts/docs_tooling/serve_pipelines.py`.
 `hooks/platform_evidence.py` binds objectives, skill receipts, and speed evidence.
 `hooks/trace_audit.py` reconciles observed events and semantic links.
 `hooks/trace_delivery.py` manages verified worktree delivery tickets.

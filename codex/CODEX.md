@@ -14,6 +14,15 @@ export CT6_TASKS_ROOT="$PWD/.architect-team/codex/tasks"
 
 If there's no SessionStart context, verify hook trust with the user before claiming enforcement. The lead's `CODEX_THREAD_ID` is its session id. The agent never changes hook trust. The setup command is `$architect-team:ct6-architect-team-setup`. Claude's settings, login, model routing and gateway repair steps do not apply. Use the configured Codex model. Use AGENTS.md for Codex project guidance and preserve existing CLAUDE.md for Claude. For optional methodology plugins use their installed Codex equivalents or CT6's native fallback.
 
+## Explore a pipeline locally
+
+For a walkthrough, offer `docs/CT6-Pipeline-Explorer.html` for interactive
+outcomes or `docs/CT6-Process-Map.html` for the skill and phase index. Both
+files live under the plugin root and work offline. For a browser link run
+`python3 "$CT6_ROOT/scripts/docs_tooling/serve_pipelines.py"`, verify the
+printed URLs and keep the server running while the user explores. These
+examples run independently of the target project and never start CT6.
+
 ## Execute the command
 
 Before design, implementation, optimization, or delegation, use `ct6.py read`

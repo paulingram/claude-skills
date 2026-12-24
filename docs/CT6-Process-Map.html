@@ -9,6 +9,7 @@
 body{margin:0;background:#e9eff1;color:var(--ink);font:16px/1.42 system-ui,sans-serif}
 header,main{max-width:1184px;margin:auto}
 header{padding:24px 0 15px}header>div,.mast,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header>div:first-child{flex-wrap:wrap}.mark{margin-right:auto}#explorer{font-size:14px}
 nav,.tags{display:flex;gap:6px;flex-wrap:wrap}nav{margin-top:16px}
 button,a{font:inherit;cursor:pointer;color:inherit;text-decoration:none}
 button{border:1px solid #b6c7ce;padding:8px 13px;border-radius:6px;background:white;font-size:14px;font-weight:600}
@@ -102,7 +103,9 @@ section:last-child{break-after:auto}footer{margin-top:auto}.steps li{min-height:
  #service .strip{padding:10px 0}#service .box{min-height:107px}
 }
 </style>
-<header><div><span class="mark">CT6 &nbsp; / &nbsp; Development flow &nbsp; · &nbsp; 4.4</span><button id="print">Print all pages</button></div>
+<header><div><span class="mark">CT6 &nbsp; / &nbsp; Development flow &nbsp; · &nbsp; 4.4</span>
+<a class="jump" id="explorer" href="CT6-Pipeline-Explorer.html">Open pipeline explorer →</a>
+<button id="print">Print all pages</button></div>
 <nav aria-label="Choose a process"></nav><div class="chooser">
 <label for="example">Follow an input</label>
 <select id="example"></select>
@@ -111,7 +114,7 @@ section:last-child{break-after:auto}footer{margin-top:auto}.steps li{min-height:
 </div>
 <div id="detail" role="status"></div></header>
 <main aria-live="polite"></main>
-<noscript>Enable JavaScript to explore the six pipelines, or use the accompanying PDF.</noscript>
+<noscript>Enable JavaScript to explore the six pipelines. The README also lists all six.</noscript>
 <script id="map" type="application/json">
 {
   "routes": [
@@ -554,6 +557,8 @@ note("trace","Codex packaging","60 source skills + 30 command entry points + 8 O
 note("loop","OpenSpec cycle ↺","Explore → propose → apply → archive. The Codex build carries both the four OpenSpec skills and the four corresponding opsx commands. Reopen affected planning when scope changes."));
 function select(){
  const picked=pages.find(p=>"#"+p.id===location.hash)||pages[0];
+ const pipeline=routes.some(([,cmd])=>cmd===picked.id);
+ document.getElementById("explorer").href="CT6-Pipeline-Explorer.html"+(pipeline?"#"+picked.id:"");
  for (const p of pages){
    p.section.classList.toggle("active",p===picked);
    if(p===picked)p.btn.setAttribute("aria-current","page");

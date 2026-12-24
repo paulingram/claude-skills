@@ -2,6 +2,13 @@
 
 Use this package with the **local Codex CLI**. It keeps CT6 in one repository and builds a separate Codex marketplace from the same version, playbooks, evidence schema, scripts and review workflow. The Claude installation still uses the repository root.
 
+## Explore before installing
+
+Open the [pipeline explorer](../docs/CT6-Pipeline-Explorer.html) in a browser
+and expand **Skills and commands** to see the Codex invocation for each route.
+Use the [process map](../docs/CT6-Process-Map.html) to trace a skill across
+pipelines. Both work offline. For local links, see [Explore locally](../README.md#explore-locally).
+
 ## Platform guardrails and local trace
 
 The shared rules load supplied platform skills before generic implementation
@@ -50,7 +57,6 @@ Use the active marker's run ID in intake and child sessions. Run
 recording engineering objectives. Each actor reads the applicable platform
 guidance and references. The final decision audit checks linked returns,
 reviewer independence, parent dispositions and the latest lead acceptance.
-The [process map](../docs/CT6-Process-Map.html) follows all six entry routes.
 
 From the source checkout, `python3 scripts/evals/verify_hosts.py` runs offline
 contract checks across both packages with disposable platform fixtures.
@@ -84,14 +90,14 @@ Run these commands **in a terminal**, starting from the root of the project you 
 ### From GitHub
 
 ```bash
-git clone --branch codex-support https://github.com/paulingram/claude-skills.git "$HOME/ct6-source"
+git clone --branch main https://github.com/paulingram/claude-skills.git "$HOME/ct6-source"
 CT6_SRC="$HOME/ct6-source"
 MARKET="$HOME/ct6-marketplace"
 python3 "$CT6_SRC/codex/build.py" "$MARKET"
 python3 "$CT6_SRC/codex/verify.py" "$MARKET"
 ```
 
-If you already have the `codex-support` branch checked out, skip the clone and set `CT6_SRC` to its absolute path. Use a Git checkout because the builder reads the tracked file list. Pick a fresh `MARKET` directory outside the source tree. The builder refuses to overwrite an existing directory.
+If you already have `main` checked out, skip the clone and set `CT6_SRC` to its absolute path. Use a Git checkout because the builder reads the tracked file list. Pick a fresh `MARKET` directory outside the source tree. The builder refuses to overwrite an existing directory.
 
 Verification uses a disposable Codex home. Expect **98 skills discovered, 7 hooks discovered, 39 profiles exported**. This checks the package without installing it into your normal Codex profile.
 

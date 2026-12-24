@@ -14,12 +14,32 @@ checks the result against your requirements.
 [![Release tests](https://img.shields.io/badge/tests-9644%20passing-3FB950?style=flat-square)](docs/measurements/2026-12-23-v4.4.0-suite.json)
 [![License](https://img.shields.io/badge/license-MIT-3FB950?style=flat-square)](LICENSE)
 
-**[Interactive process map](docs/CT6-Process-Map.html)** · [Choose a pipeline](#choose-a-pipeline) · [Try it](#try-it) · [Install](#install)
+**[Explore locally](#explore-locally)** · [Choose a pipeline](#choose-a-pipeline) · [Try it](#try-it) · [Install](#install)
 
-Open the map in a browser. On GitHub, select **Download raw file** first.
-In a checkout, open `docs/CT6-Process-Map.html` directly. Choose **Follow an
-input** to explore 18 examples, or **Locate a skill** to find its role in each
-phase. The map works offline. Source links open GitHub.
+## Explore locally
+
+Open either page in your browser from the `docs/` folder. Both work offline
+without installing CT6, starting agents or changing your project.
+
+- **[Pipeline explorer](docs/CT6-Pipeline-Explorer.html)** — Choose a pipeline and
+  a stage. In **Defect → Replay**, choose **Still missing** to return to diagnosis
+  or **All IDs match** to see the evidence for closing the bug. Expand **Skills
+  and commands** for the Claude Code and Codex commands.
+- **[Process map](docs/CT6-Process-Map.html)** — Use **Follow an input** for 18
+  examples or **Locate a skill** to see which phases use it. Source links open GitHub.
+
+On GitHub, choose **Download raw file** for each page. Keep both files in the
+same folder so you can switch views. Bookmark a stage to return to it.
+
+For clickable local links, run this from the repository root.
+
+```bash
+python3 scripts/docs_tooling/serve_pipelines.py
+```
+
+Open either printed URL. The server shares only these two pages on this
+computer. Press **Ctrl+C** to stop it. Add `--port 4441` to reuse a specific
+port when it’s free.
 
 ## Choose a pipeline
 

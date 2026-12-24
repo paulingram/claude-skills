@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CT6 · Pipeline explorer</title>
+<style>
+  :root {
+    color-scheme:light dark;
+    --background:#fff; --foreground:#142e40; --muted-foreground:#425e6c;
+    --card:#f2f8f8; --border:#c9d7db; --page:#e9eff1;
+    --primary:#08675b; --primary-foreground:#fff; --accent:#e1f4ee;
+    --return:#ad4a24;
+  }
+  @media (prefers-color-scheme:dark) {
+    :root {
+      --background:#132932; --foreground:#ecf7fb; --muted-foreground:#bdd2d9;
+      --card:#1b3641; --border:#3b5964; --page:#0a1c25;
+      --primary:#82e7d1; --primary-foreground:#092f2a; --accent:#214942;
+      --return:#ffa97c;
+    }
+  }
+  * {box-sizing:border-box}
+  body {margin:0;background:var(--page);color:var(--foreground);font:16px/1.5 system-ui,sans-serif}
+  h1,h2 {margin:0;line-height:1.15;letter-spacing:-.035em}
+  h1 {font-size:clamp(23px,3vw,33px)}
+  h2 {font-size:clamp(21px,2.5vw,27px)}
+  a {color:var(--primary);font-size:14px;font-weight:650;text-underline-offset:3px}
+  .ct-heading a {margin-inline-start:auto}
+  .viz-badge,code,#ct6-phase {font:600 13px/1.5 ui-monospace,monospace}
+  .viz-badge {color:var(--primary);background:var(--accent);padding:3px 7px;border-radius:5px}
+  .viz-row {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+  .text-small {font-size:14px}
+  .text-muted {color:var(--muted-foreground)}
+  .tabular-nums {font-variant-numeric:tabular-nums}
+  .btn,.cursor-interaction {cursor:pointer}
+  .btn {
+    font:600 14px/1.35 system-ui,sans-serif;color:inherit;background:var(--background);
+    min-height:41px;border:1px solid var(--border);border-radius:8px;padding:8px 13px
+  }
+  .btn-ghost {border-color:transparent;text-align:left}
+  .btn:hover {background:var(--accent);border-color:var(--primary)}
+  .btn[aria-pressed=true],.btn-primary {color:var(--primary-foreground);background:var(--primary);border-color:var(--primary)}
+  .btn[aria-pressed=true]:hover,.btn-primary:hover {text-decoration:underline;text-underline-offset:3px}
+  :focus-visible {outline:3px solid var(--return);outline-offset:3px}
+  .card {background:var(--card);border-radius:14px;padding:clamp(12px,2vw,22px);min-width:0;overflow-wrap:anywhere}
+  main {
+    max-width:980px;margin:clamp(12px,5vw,64px) auto;background:var(--background);
+    padding:clamp(16px,3vw,36px);border-top:5px solid var(--primary);
+    container-type:inline-size;
+    --ct-route:var(--primary);
+    --ct-loop:var(--return);
+    --ct-note:var(--muted-foreground);
+    --space:clamp(16px,2vw,24px);
+  }
+  .ct-layout {display:grid;gap:var(--space);grid-template-columns:minmax(0,1fr)}
+  .ct-heading {display:flex;flex-wrap:wrap;align-items:center;gap:10px;}
+  .ct-request {display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}
+  #ct6-request {font-weight:500;flex:1 1 255px}
+  .ct-body {display:grid;grid-template-columns:minmax(214px,35%) minmax(0,1fr);gap:var(--space)}
+  .ct-diagram {display:grid;grid-template-rows:1fr auto;gap:10px;min-width:0}
+  #ct6-steps {position:relative;display:grid;grid-template-rows:repeat(6,minmax(46px,1fr));grid-template-columns:minmax(0,1fr)}
+  .ct-spine {position:absolute;left:35px;width:2px;top:8.333333%;bottom:8.333333%;background:color-mix(in srgb,var(--ct-route) 58%,var(--background))}
+  .ct-step {position:relative;display:grid;grid-template-columns:54px minmax(0,1fr);align-items:center}
+  .ct-target {display:grid;align-items:center;height:100%}
+  .ct-step:not(:last-child)::after {position:absolute;content:"";left:33px;bottom:-2px;width:6px;height:6px;transform:rotate(45deg);border-bottom:2px solid var(--ct-route);border-right:2px solid var(--ct-route)}
+  .ct-index {display:grid;place-items:center;position:relative;justify-self:start;margin-left:24px;width:24px;height:24px;border-radius:50%;color:var(--foreground);background:var(--accent);font-weight:600}
+  .ct-current .ct-index {background:var(--primary);color:var(--primary-foreground);box-shadow:0 0 0 3px color-mix(in srgb,var(--ct-route) 28%,transparent)}
+  #ct6-loop {position:absolute;left:4px;width:17px;border:2px dashed var(--ct-loop);border-right:0;border-radius:9px 0 0 9px;pointer-events:none}
+  #ct6-loop::before {content:"";position:absolute;right:0;top:-4px;width:6px;height:6px;border-top:2px solid var(--ct-loop);border-right:2px solid var(--ct-loop);transform:rotate(45deg)}
+  .ct-legend {display:flex;align-items:center;gap:7px}
+  .ct-legend svg {color:var(--ct-loop);flex:none}
+  .ct-inspector {min-height:100%;display:flex;flex-direction:column;justify-content:space-between;gap:var(--space);padding:4px}
+  .ct-information {display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+  .ct-meta {display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;font-weight:500}
+  #ct6-phase {color:var(--primary)}
+  #ct6-arrival {color:var(--ct-note)}
+  .ct-example {display:grid;gap:5px;padding-block-start:10px;border-top:1px solid var(--border);margin-block-start:4px}
+  #ct6-example-label,#ct6-decision-label {color:var(--ct-note);font-weight:500}
+  .ct-decisions {display:grid;gap:7px}
+  .ct-order-rows {display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 9px}
+  .ct-strip {display:flex;gap:1px;height:13px}
+  .ct-strip i {flex:1 1 0;min-width:0;background:var(--ct-route);border-radius:1px}
+  .ct-strip i:nth-child(10n+11) {margin-inline-start:2px}
+  #ct6-csv.ct-missing i:last-child {background:repeating-linear-gradient(135deg,var(--ct-loop) 0px 2px,transparent 2px 4px)}
+  #ct6-reference {border-top:1px solid var(--border);padding-block-start:10px}
+  #ct6-reference summary {font-weight:500}
+  .ct-reference {display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 18px;margin:12px 0 0}
+  .ct-reference dt {color:var(--muted-foreground)}
+  .ct-reference dd {margin:0;overflow-wrap:anywhere}
+  .ct-reference code {white-space:normal;overflow-wrap:anywhere;font-size:inherit}
+  @container (max-width:560px) {
+    .ct-body {grid-template-columns:minmax(0,1fr)}
+    .ct-heading a {margin-inline-start:0}
+    .btn {min-height:44px}
+    #ct6-routes {display:grid;grid-template-columns:1fr 1fr}
+    #ct6-routes .btn {padding-inline:5px;height:100%}
+    .ct-reference {grid-template-columns:minmax(0,1fr);gap:3px}
+    .ct-reference dt:not(:first-child) {margin-top:6px}
+  }
+</style>
+</head>
+<body>
+<main id="ct6-pipeline-explorer" aria-labelledby="ct6-explorer-title">
+  <div class="ct-layout">
+    <header class="ct-heading">
+      <h1 id="ct6-explorer-title">CT6 pipeline explorer</h1>
+      <span class="viz-badge">v4.4.0</span>
+      <a id="ct6-map" href="CT6-Process-Map.html">View process map →</a>
+    </header>
+    <noscript>Enable JavaScript to explore the examples. The README also lists all six pipelines.</noscript>
+    <div id="ct6-routes" class="viz-row" role="group" aria-label="Pipeline"></div>
+    <div class="ct-request">
+      <span class="text-small text-muted">Example request</span>
+      <span id="ct6-request"></span>
+    </div>
+    <div class="ct-body">
+      <div class="ct-diagram">
+        <div id="ct6-steps" role="group" aria-label="Pipeline stages">
+          <div class="ct-spine" aria-hidden="true"></div>
+          <div id="ct6-loop" aria-hidden="true"></div>
+        </div>
+        <div class="ct-legend text-small">
+          <svg aria-hidden="true" width="23" height="16">
+            <path d="M2 12H6Q9 12 9 9V7Q9 4 12 4H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 2"></path>
+            <path d="M16 1L20 4L16 7" fill="none" stroke="currentColor" stroke-width="1.8"></path>
+          </svg>
+          <span id="ct6-loop-label"></span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="ct-inspector">
+          <div class="ct-information" aria-live="polite" aria-atomic="true">
+            <div class="ct-meta text-small">
+              <span id="ct6-phase" class="tabular-nums"></span>
+              <span id="ct6-arrival"></span>
+            </div>
+            <h2 id="ct6-title"></h2>
+            <div id="ct6-action"></div>
+            <div class="ct-example">
+              <div id="ct6-example-label" class="text-small"></div>
+              <div id="ct6-evidence"></div>
+              <div id="ct6-orders" hidden>
+                <div id="ct6-comparison" class="ct-order-rows text-small tabular-nums" role="img" aria-label="51 filtered orders and 50 rows in the CSV.">
+                  <span>Filtered</span><div id="ct6-filtered" class="ct-strip"></div><span>51</span>
+                  <span>In CSV</span><div id="ct6-csv" class="ct-strip"></div><span id="ct6-export-count">50</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="ct-decisions">
+            <div id="ct6-decision-label" class="text-small"></div>
+            <div id="ct6-choices" class="viz-row" role="group" aria-labelledby="ct6-decision-label"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <details id="ct6-reference">
+      <summary class="cursor-interaction">Skills and commands</summary>
+      <dl class="ct-reference text-small">
+        <dt>Routing</dt><dd id="ct6-entry"></dd>
+        <dt>Pipeline skill</dt><dd><code id="ct6-pipeline-skill"></code></dd>
+        <dt id="ct6-skill-label">Relevant skills</dt><dd id="ct6-skills"></dd>
+        <dt>Claude Code</dt><dd><code id="ct6-claude"></code></dd>
+        <dt>Codex</dt><dd><code id="ct6-codex"></code></dd>
+      </dl>
+    </details>
+    <footer class="text-small text-muted">These examples run in your browser. Exploring a path never starts agents or changes your project.</footer>
+  </div>
+</main>
+<script id="ct6-model">
+  // [command, pipeline skill, [[phase, relevant skills], …]]
+  const index = [
+    ['architect-team', 'architect-team-pipeline', [
+      ['−2 → −1', 'proposal-refiner intake-and-mapping cartographer-team'],
+      ['0 → 0c', 'claude-design-import interactive-mockup-discovery visual-to-api-design api-design-from-frontend data-engineering-exploration'],
+      ['1', 'reuse-first-design coverage-mapping verification-planning mcp-output-contract-design'],
+      ['2 → 3b', 'contract-first-parallelism team-spawning-and-review-gates verified-agent-output'],
+      ['4 → 6', 'dev-api-integration-testing playwright-user-flows visual-verification-team editability-completeness interaction-completeness'],
+      ['7 → 8', 'documentation-currency delivery-manifest closeout'],
+    ]],
+    ['bug-fix', 'bug-fix-pipeline', [
+      ['B−1 → B0', 'intake-and-mapping frontend-route-mapping endpoint-trace-mapping'],
+      ['B1 → B2', 'diagnostic-research-team root-cause-test-failures'],
+      ['B3 → B4', 'reuse-first-design coverage-mapping verification-planning'],
+      ['B5', 'team-spawning-and-review-gates verified-agent-output'],
+      ['B6 → B6b', 'dev-api-integration-testing playwright-user-flows interaction-completeness'],
+      ['B7 → B8', 'documentation-currency closeout'],
+    ]],
+    ['data-eng', 'data-eng-pipeline', [
+      ['D−1', 'intake-and-mapping data-dictionary data-lineage-mapping warehouse-sql-mining'],
+      ['D0 · 1–3', 'data-engineering-exploration domain-research-team phenotypes'],
+      ['D0 · 4–7', 'data-annotations data-lineage-mapping verification-planning'],
+      ['D1', 'coverage-mapping reuse-first-design'],
+      ['D2 → D6', 'team-spawning-and-review-gates verified-agent-output expensive-verification-debugging'],
+      ['D7 → D8', 'data-dictionary documentation-currency delivery-manifest closeout'],
+    ]],
+    ['mini', 'mini-architect-team-pipeline', [
+      ['M0 → M1', 'intake-and-mapping cartographer-team'],
+      ['M2 → M3', 'reuse-first-design coverage-mapping verification-planning'],
+      ['M4', 'contract-first-parallelism team-spawning-and-review-gates'],
+      ['M5', 'dev-api-integration-testing playwright-user-flows root-cause-test-failures'],
+      ['M6', 'verified-agent-output'],
+      ['M7 or M8', 'documentation-currency closeout architect-team-pipeline'],
+    ]],
+    ['ux-test', 'ux-test-builder', [
+      ['U0 → U1', 'intake-and-mapping frontend-route-mapping interaction-intuition'],
+      ['U2 → U3', 'interaction-completeness dynamic-value-discovery'],
+      ['U4', 'coverage-mapping verification-planning'],
+      ['U5 → U6', 'playwright-user-flows test-run-monitor email-testing'],
+      ['U7', 'root-cause-test-failures diagnostic-research-team'],
+      ['U8 → U9', 'bug-fix-pipeline verified-agent-output'],
+    ]],
+    ['playwright-suite', 'playwright-suite-builder', [
+      ['P0 → P1', 'frontend-route-mapping endpoint-trace-mapping'],
+      ['P2 → P3', 'intuition-map-lifecycle interaction-intuition verified-agent-output'],
+      ['P4', 'coverage-mapping verification-planning'],
+      ['P5 → P6', 'playwright-user-flows dynamic-value-discovery root-cause-test-failures'],
+      ['P7 → P8', 'test-prod-safety-classifier'],
+      ['P9', 'documentation-currency'],
+    ]],
+  ]
+  // Each step has a label, title, action, evidence label, evidence, then [outcome, target] pairs.
+  // Numeric targets are zero-based stage indexes. Named targets are handoffs or Mini verdicts.
+  const routes = [
+    {
+      name:'Feature', request:'Add CSV export to the Orders page.',
+      loop:[4,3,'If integration fails'],
+      steps:[
+        ['Map the app','Find where export belongs','Trace the Orders screen, filters and API. If a defect affects the same files, fix it first. Independent changes can run in parallel.','Starting point','Orders table → active filters → orders API',
+          ['Scope clear',1],['Shared bug first','defect']],
+        ['Define behavior','Turn the request into a contract','Specify which rows belong in the file, who can export them and how the UI handles errors.','Example requirement','A manager can export every filtered order across all pages.',
+          ['Contract ready',2]],
+        ['Plan checks','Check requirement coverage','Match every requirement to an owner and a test before work starts.','Acceptance check','With a page size of 50, all 51 matching IDs must appear exactly once.',
+          ['Covered',3],['Missing coverage',1]],
+        ['Build & review','Split the work by interface','The UI and API owners build against the same contract. A different agent reviews each change.','Review evidence','Filter parameters, permission checks and tests for both layers.',
+          ['Reviews pass',4],['Revision needed',3]],
+        ['Integrate','Exercise the whole export','Run the browser flow against the development API. Compare the downloaded file with the matching orders.','Integration check','51 matching orders → 51 unique IDs in the CSV',
+          ['IDs match',5],['Row missing',3]],
+        ['Final review','Review the combined changes','An independent reviewer checks all changed files, including the lead’s work, before any configured Git action.','Deliverable','Reviewed export, test evidence and delivery report.',
+          ['Finding to fix',3],['Scope changed',0]]
+      ]
+    },
+    {
+      name:'Defect', request:'The Orders CSV drops the last matching order.',
+      loop:[4,1,'If the replay fails'],
+      steps:[
+        ['Isolate','Pin down the failure','Trace the export button through its endpoint. Record the active filter, permissions and expected IDs.','Reported mismatch','51 matching orders → 50 rows in the file',
+          ['Case isolated',1]],
+        ['Diagnose','Reproduce before patching','Repeat the export with the same data. Trace where the last ID disappears and test competing explanations.','Original failure',null,
+          ['Cause confirmed',2],['Need more context',0]],
+        ['Plan the fix','Bound the repair','Record the cause and inspect other exports for the same failure. Define what must remain unchanged.','Regression cases','Check page boundaries with 49, 50 and 51 orders.',
+          ['Plan ready',3]],
+        ['Fix & review','Review the smallest repair','The owner fixes the affected path. A separate reviewer checks the change and the regression test.','Review evidence','The test fails on the original code and passes with the fix.',
+          ['Review passes',4],['Wider defect',2]],
+        ['Replay','Replay the export in development','Compare the CSV with all 51 matching order IDs. Check for missing IDs and duplicates even if the download succeeds.','Original failure · one order missing',null,
+          ['All IDs match',5],['Still missing',1]],
+        ['Close','Keep the proof of the fix','Archive the reproduction and replay. Check the reviewed Git tree before the configured release step.','Successful replay · all IDs match exactly once',null,
+          ['Replay regresses',1],['Wider defect',2]]
+      ]
+    },
+    {
+      name:'Data engineering', request:'Build a daily orders table and halve its refresh time.',
+      loop:[4,3,'If results change'],
+      steps:[
+        ['Catalog','Locate the sources','Read the catalog and check the warehouse, runtime and applicable platform guidance.','Inputs','Order IDs, timestamps, amounts and current refresh measurements.',
+          ['Sources known',1]],
+        ['Model','Define one row','Agree on the business day, reporting time zone and which order states count toward daily totals.','Example grain','One row per business day and store.',
+          ['Model agreed',2]],
+        ['Constraints','Set operating limits','Estimate volume, access rules and refresh frequency. Specify lineage, cost limits and data checks.','Checks','Unique day and store keys, null handling and reconciled daily totals.',
+          ['Checks defined',3]],
+        ['Plan checks','Define a fair benchmark','Freeze the workload and expected results. Choose the timing metric and target before optimizing.','Example target','100 s baseline → 50 s or less, with equivalent results.',
+          ['Baseline ready',4],['Requirements gap',2]],
+        ['Build & verify','Verify speed and correctness','Review the transformation independently. Compare keys, duplicates, nulls, totals and cost on the same workload.','Example measurement','100 s → 48 s meets the speed target only if the results also agree.',
+          ['Results match',5],['Rows changed',3]],
+        ['Refresh catalog','Update the catalog and lineage','Record the delivered schema and its upstream dependencies. Preserve both the timing and correctness evidence.','Deliverable','Validated daily table, refreshed catalog and comparable measurements.',
+          ['Mismatch found',4]]
+      ]
+    },
+    {
+      name:'Mini', request:'Rename the export button to ‘Download CSV’.',
+      loop:[5,2,'M8 returns to development'],
+      steps:[
+        ['Check scope','Keep the change small','Check that the request has at most five acceptance criteria and a narrow test surface. Refresh stale maps.','Example scope','Only the label and accessible name change. Filters and permissions stay the same.',
+          ['Fits Mini',1],['Too broad','feature']],
+        ['Plan','Prepare five OpenSpec artifacts','The architect drafts the plan and checks coverage. A separate review still applies to the implementation.','Planning bundle','Proposal, design, capability specification, tasks and coverage map.',
+          ['Plan ready',2]],
+        ['Cross-review','Change the label and review it','Developers cross-review the edit. A single author needs a separate checker.','Review check','The rename leaves the click handler and authorization intact.',
+          ['Review passes',3],['Revise edit',2]],
+        ['Targeted QA','Run the relevant tests','Check the changed component and targeted browser journeys in development. Preserve failure evidence.','Browser check','Find the button by its new accessible name and download a CSV.',
+          ['See QA verdict',4]],
+        ['QA verdict','Choose the QA outcome','A passing check goes to M7. A documented failure goes to M8. An environment failure stops the run.','Decision','Only a failure with evidence counts toward recurrence.',
+          ['Pass','green'],['Fail with evidence','red'],['Environment down','hold']],
+        ['M7 or M8','Integrate or revise','M7 runs the full suite before final review. M8 sends evidence to the architect for a revised plan.','Escalation','Repeated failures move the change into the full Feature pipeline.',
+          ['See verdicts',4]]
+      ]
+    },
+    {
+      name:'UX test', request:'Can a manager export all filtered orders?',
+      loop:[4,3,'If reviewers disagree'],
+      steps:[
+        ['Map the UI','Find the manager’s starting point','Identify the role, permissions, entry page and test data needed to reach the export action.','Starting state','A manager can open Orders and filter the list.',
+          ['Ready',1]],
+        ['Explore paths','Try variations of the journey','Map the direct path first. Independently look for alternatives and likely points of confusion.','Variations','Empty results, one page and a filter spanning multiple pages.',
+          ['Paths mapped',2]],
+        ['Choose cases','Keep distinct user outcomes','Merge duplicate paths and define what the manager should see for each remaining case.','Example case','Filter to 51 orders → download CSV → compare all IDs.',
+          ['Cases ready',3]],
+        ['Run in browser','Capture the observed behavior','Run the Playwright journey and retain the UI state, filtered IDs and exported file for comparison.','Example observation','The UI shows 51 matching orders. The CSV contains 50.',
+          ['Review evidence',4]],
+        ['Compare','Resolve conflicting findings','Replay any disagreement. Check whether the product, the test or the test data caused the difference.','Evidence check','The same manager and filter reproduce the missing ID.',
+          ['Confirmed bug',5],['Disagreement',3],['Faulty test',2]],
+        ['Report & route','Report the journey and route bugs','Separate verified findings from untested flows. Routing policy determines whether to send a product bug to Defect.','Handoff','The report includes the steps, role, filter and missing ID. Fix verification follows in Defect.',
+          ['Follow into Defect','defect'],['Recheck evidence',3]]
+      ]
+    },
+    {
+      name:'Playwright suite', request:'Cover CSV export for every role in Playwright.',
+      loop:[5,3,'If a coverage gap remains'],
+      steps:[
+        ['Inventory','Inspect the existing suite','Locate the test root and identify which pages, endpoints and roles the tests cover.','Starting point','An existing manager test checks only that a download starts.',
+          ['Inventory ready',1]],
+        ['Review tests','Check what each test proves','Refresh stale UI maps. Review whether assertions reflect the actual user outcome.','Weak assertion','A download can succeed while the file omits an order.',
+          ['Tests reviewed',2]],
+        ['Find gaps','Compare coverage by role','Match each important journey to an existing assertion and list the uncovered behaviors.','Missing cases','Manager exports all matching orders. A restricted user cannot export.',
+          ['Gaps mapped',3]],
+        ['Add tests','Fill the gaps','Write missing flows and register the steps and evidence needed to debug a failure.','New assertion','The exported ID set matches the filter and contains no duplicates.',
+          ['Tests ready',4]],
+        ['Classify','Check environment safety','Group tests by persona. Evaluate side effects and data exposure before assigning environment eligibility.','Example restriction','A test that creates or deletes real orders stays out of production.',
+          ['Classified',5],['Gap found',3]],
+        ['Manifest','Record the suite manifest','Write each test’s persona and environment eligibility to suite-manifest.json. Execution needs separate evidence and authorization.','Deliverable','A coverage registry with safety labels. It makes no claim that the suite passed.',
+          ['Coverage missing',3],['Revisit safety',4]]
+      ]
+    }
+  ]
+  const mini = {
+    green:['M7','Full suite and final review','Run the full suite, update documentation and verify the exact reviewed tree. Merge only when configured and all checks pass.','Expected result','A reviewed label change with the full test results.',['Review blocked','red']],
+    red:['M8','Revise the plan','The architect diagnoses the failure, updates the plan and returns the affected work to M4.','Escalation','By default, three failed cycles on the same proposal send the existing work to Feature.',['Revised plan',2],['Recurring failure','feature']],
+    hold:['M6','Stop for the environment','Record the environment issue and halt this run. The failure does not count as another correction cycle.','Record','env-failure.md contains the environment issue.',['View M6 choices',4]]
+  }
+  const continued = [
+    ['Map the app','Continue the Mini change','Reuse the request, plan and evidence. After repeated failures, Feature resumes at phase −1 on the same branch.','Scope','The button rename and its accessible name stay in scope.',['Scope clear',1]],
+    ['Define behavior','Define the label contract','Check what the button displays, what a screen reader announces and how the action behaves.','Requirement','Both names must read “Download CSV”. The export behavior stays the same.',['Contract ready',2]],
+    ['Plan checks','Cover the failed case','Map each requirement and prior failure to a test and an owner.','Acceptance check','Look up the control by its new accessible name, then confirm the file contents.',['Covered',3],['Missing coverage',1]],
+    ['Build & review','Review the revised change','The component owner updates the control. A separate reviewer checks the fix against the earlier evidence.','Review evidence','The visible label and accessible name agree in every supported state.',['Reviews pass',4],['Revision needed',3]],
+    ['Integrate','Exercise the renamed button','Run the full browser flow. Check keyboard activation and verify that the CSV still contains all matching orders.','Integration check','Download CSV → 51 matching orders → 51 unique IDs',['Checks pass',5],['Mismatch',3]],
+    ['Final review','Review the integrated change','An independent reviewer checks the full change and previous findings against the latest evidence.','Deliverable','Verified rename, test evidence and delivery report.',['Finding to fix',3],['Scope changed',0]]
+  ]
+  const initial = () => ({p:1,s:4,mode:'',from:null,carry:false})
+  function current(x) {
+    return x.mode ? mini[x.mode] : x.carry ? continued[x.s] : routes[x.p].steps[x.s]
+  }
+  function phaseName(x) {
+    if (x.carry && x.s===0) return '−1'
+    return x.mode ? mini[x.mode][0] : index[x.p][2][x.s][0]
+  }
+  function request(x) {
+    return routes[x.carry?3:x.p].request
+  }
+  function destination(source,n) {
+    const target = current(source)[5+n][1]
+    const from = {...source,from:null,n}
+    if (target==='feature' || target==='defect') {
+      return {p:target==='feature'?0:1,s:0,mode:'',carry:source.p===3,from}
+    }
+    if (typeof target==='string') {
+      return {p:3,s:target==='hold'?4:5,mode:target,carry:false,from}
+    }
+    return {p:source.p,s:target,mode:'',carry:source.carry,from}
+  }
+  // A bookmark identifies the pipeline and visible stage, even on file://.
+  // The optional suffix retains a Mini verdict or its handoff to Feature.
+  function hashFor({p,s,mode,carry}) {
+    const suffix = carry ? 'mini' : mode
+    return '#'+index[p][0]+'/'+(s+1)+(suffix?'/'+suffix:'')
+  }
+  function readHash(hash) {
+    const [command,step='1',suffix='',...extra] = hash.slice(1).split('/')
+    const p = index.findIndex(row=>row[0]===command)
+    const s = Number(step)-1
+    if (extra.length || p<0 || !Number.isInteger(s) || !routes[p].steps[s]) return initial()
+    const carry = p===0 && suffix==='mini'
+    const verdict = p===3 && (s===4 && suffix==='hold' || s===5 && ['green','red'].includes(suffix))
+    if (suffix && !carry && !verdict) return initial()
+    return {p,s,mode:verdict?suffix:'',carry,from:null}
+  }
+</script>
+<script>
+(() => {
+  'use strict'
+  const root = document.getElementById('ct6-pipeline-explorer')
+  const el = name => root.querySelector('#ct6-' + name)
+  let state = readHash(location.hash)
+  const make = (tag, cls, text) => {
+    const node = document.createElement(tag)
+    if (cls) node.className = cls
+    if (text !== undefined) node.textContent = text
+    return node
+  }
+  const button = (label, fn, cls = '') => {
+    const node = make('button', 'btn ' + cls, label)
+    node.type = 'button'
+    node.addEventListener('click', fn)
+    return node
+  }
+  const routeButtons = routes.map((route, p) => {
+    const node = button(route.name, () => go({p,s:0,mode:'',from:null,carry:false}))
+    node.setAttribute('aria-controls','ct6-steps')
+    el('routes').append(node)
+    return node
+  })
+  const stepButtons = routes[0].steps.map((_, s) => {
+    const row = make('div','ct-step')
+    const target = make('label','ct-target cursor-interaction')
+    target.htmlFor = 'ct6-stage-'+s
+    const number = make('span','ct-index text-small tabular-nums',s+1)
+    number.setAttribute('aria-hidden','true')
+    target.append(number)
+    const node = button('', () => go({...state,s,mode:'',from:null}), 'btn-ghost')
+    node.id = target.htmlFor
+    node.setAttribute('aria-controls','ct6-title ct6-action ct6-choices')
+    row.append(target,node)
+    el('steps').append(row)
+    return node
+  })
+  for (const id of ['csv','filtered']) {
+    for (let i=0;i<51;i++) el(id).append(make('i'))
+  }
+  function follow(n) {
+    go(destination(state,n))
+    stepButtons[state.s].focus({preventScroll:true})
+  }
+  function go(next) {
+    state = next
+    location.hash = hashFor(state)
+    paint()
+  }
+  function paint() {
+    const {p,s,mode,from} = state
+    const route = routes[p]
+    const item = current(state)
+    const [cmd,skill,phases] = index[p]
+    const phase = phaseName(state)
+    el('map').href = 'CT6-Process-Map.html#'+cmd
+    document.title = route.name+' · '+item[1]+' · CT6 pipeline explorer'
+    routeButtons.forEach((node,i) => node.setAttribute('aria-pressed',String(p===i)))
+    stepButtons.forEach((node,i) => {
+      node.textContent = route.steps[i][0]
+      node.setAttribute('aria-label',(i+1)+'. '+node.textContent+', phase '+(state.carry && i===0?'−1':phases[i][0]))
+      node.setAttribute('aria-pressed',String(s===i))
+      node.parentNode.classList.toggle('ct-current',s===i)
+    })
+    el('request').textContent = '“'+request(state)+'”'
+    el('phase').textContent = 'Phase '+phase
+    el('arrival').textContent = from ? (from.p===p ? current(from)[0] : routes[from.p].name)+' · '+current(from)[5+from.n][0] : ''
+    el('title').textContent = item[1]
+    el('action').textContent = item[2]
+    el('example-label').textContent = item[3]
+    el('evidence').textContent = item[4] || ''
+    el('evidence').hidden = item[4]===null
+    el('orders').hidden = item[4]!==null
+    const match = p===1 && s===5
+    el('csv').classList.toggle('ct-missing',!match)
+    el('export-count').textContent = match?'51':'50'
+    el('comparison').setAttribute('aria-label',match?'All 51 filtered orders appear in the CSV exactly once.':'51 filtered orders and only 50 rows in the CSV.')
+    if (from && from.s===s && p===from.p && !mode && !from.mode) {
+      el('action').textContent = 'The author addresses the finding and reruns the affected tests. A different agent reviews the correction before it can proceed.'
+      el('example-label').textContent = 'Fresh review evidence'
+      el('evidence').textContent = 'Original finding → correction → updated tests → new verdict'
+    }
+    const choices = item.slice(5)
+    const stepBack = choices.find(([,target]) => typeof target==='number' && target<s && !(p===3 && s===5 && !mode))
+    let [start,end,caption] = route.loop
+    if (from && from.p===p && from.s>s && !(p===3 && from.s===5 && s===4)) {
+      start=from.s
+      end=s
+      caption=current(from)[5+from.n][0]+' → '+route.steps[s][0]
+    } else if (stepBack && (s!==start || stepBack[1]!==end)) {
+      start=s
+      end=stepBack[1]
+      caption=stepBack[0]+' → '+route.steps[end][0]
+    }
+    el('loop').style.top = ((end+0.5)*100/6)+'%'
+    el('loop').style.height = ((start-end)*100/6)+'%'
+    el('loop-label').textContent = caption
+    el('loop-label').setAttribute('aria-label',caption+'. '+route.steps[start][0]+' returns to '+route.steps[end][0]+'.')
+    const isLast = s===5 || mode==='hold'
+    el('decision-label').textContent = isLast ? 'Related paths' : choices.length>1 ? 'Follow an outcome' : 'Next step'
+    const buttons = choices.map(([label,target],n) => {
+      const next = destination(state,n)
+      const back = next.p===p && (next.s<s || (next.s===s && !next.mode))
+      const forward = !back && target!=='hold'
+      const text = back?'↩ '+label:forward?label+' →':label
+      const btn = button(text,() => follow(n),n===0 && forward ? 'btn-primary':'')
+      const goal = current(next)
+      btn.setAttribute('aria-label',text+' · '+routes[next.p].name+' · '+goal[1])
+      return btn
+    })
+    el('choices').replaceChildren(...buttons)
+    el('entry').textContent = state.carry?'Continued from Mini':p<3?'Automatic triage or direct command':'Explicit command'
+    el('pipeline-skill').textContent = skill
+    el('skill-label').textContent = 'Phase '+phase
+    el('skills').replaceChildren()
+    const names = mode==='green'?'documentation-currency closeout':mode==='red'?'root-cause-test-failures architect-team-pipeline':phases[s][1]
+    names.split(' ').forEach((name,i) => {
+      if (i>0) el('skills').append(' · ')
+      el('skills').append(make('code','',name))
+    })
+    el('claude').textContent = cmd==='architect-team'?'/architect-team':'/architect-team:'+cmd
+    el('codex').textContent = '$architect-team:ct6-'+cmd
+  }
+  paint()
+  window.addEventListener('hashchange',() => {
+    if (location.hash === hashFor(state)) return
+    state = readHash(location.hash)
+    paint()
+  })
+})()
+</script>
+</body>
+</html>
