@@ -1,0 +1,49 @@
+{
+  "bracket_closes": true,
+  "command": "python -m pytest -q",
+  "counts": {
+    "failed": 0,
+    "passed": 9644,
+    "skipped": 0
+  },
+  "counts_parsed": true,
+  "digest_algorithm": "sha256-16",
+  "environment": {
+    "PYTHONUTF8": "1",
+    "platform": "darwin",
+    "python": "3.12.13"
+  },
+  "exit_code": 0,
+  "label": "v4.4.0-pipeline-explorer",
+  "machine_bound": "This count describes the recorded checkout and environment. The source digest excludes ignored files and external dependencies. To check reproducibility, run the same command in a fresh clone of the measured revision with matching dependencies.",
+  "provenance": "measured",
+  "provisional": false,
+  "release_label": true,
+  "repo_root": "/private/tmp/ct6-explorer.yTtMJXDy/verified",
+  "result_tail": "9644 passed in 291.37s (0:04:51)",
+  "schema": "suite-measurement/v1",
+  "suite_green": true,
+  "timestamp": "2026-12-24T22:32:49Z",
+  "tree_dirty": false,
+  "tree_state": {
+    "after": "b3ea04d0dae4f828",
+    "before": "b3ea04d0dae4f828",
+    "components_after": {
+      "diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "head": "da67efa3501224c2c17557c2c39e6e1e7d5679f5",
+      "untracked_count": 0,
+      "untracked_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "components_before": {
+      "diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "head": "da67efa3501224c2c17557c2c39e6e1e7d5679f5",
+      "untracked_count": 0,
+      "untracked_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "head": "da67efa3501224c2c17557c2c39e6e1e7d5679f5",
+    "source": "git",
+    "source_digest": "a9a42fd6f692a2ba"
+  },
+  "verdict": "measured-clean",
+  "violations": []
+}
