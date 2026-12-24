@@ -1,14 +1,15 @@
 # CLAUDE TEAM SIX — Release History
 
-The complete per-release narrative for the CLAUDE TEAM SIX plugin (internal slug `architect-team`), moved out of [`README.md`](../README.md) byte-identical so the README can stay compact.
+The [README](../README.md) follows the current development flow. This index
+covers every release, newest first. See the [changelog](../CHANGELOG.md) for
+the ten most recent entries and the [changelog archive](CHANGELOG_ARCHIVE.md)
+for earlier notes.
 
-**Convention:** each release APPENDS its section here and SWAPS the single release spotlight the README carries. The current release therefore appears in both places — this file is the complete history, including current.
-
-The formal per-version log is [`CHANGELOG.md`](../CHANGELOG.md); this file is the narrative the README used to carry.
+The [previous README](https://github.com/paulingram/claude-skills/blob/7b1bdbbb8fd9f01c783e49f8ae0a927cea16e4da/README.md)
+preserves the original command reference, detailed diagrams, setup options and
+troubleshooting instructions as shipped with v4.4.0.
 
 ## Release timeline at a glance
-
-Every release, newest first — the one-line index the README used to carry. Full detail for each is in the per-release sections below and in [`CHANGELOG.md`](../CHANGELOG.md).
 
 - `v4.4.0` — verified upgrades and service checks
 - `v4.3.0` — current approvals and platform verification
@@ -65,7 +66,10 @@ Every release, newest first — the one-line index the README used to carry. Ful
 - `v3.40.1` — context-token-optimization
 - `v3.40.0` — secondary-provider registry
 - `v3.39.1` — living-docs current-state refresh
+- `v3.39.0` — external model setup and live verification in one command
+- `v3.38.1` — explicit Anthropic routes for the gateway
 - `v3.38.0` — setup asks for missing keys
+- `v3.37.1` — loader fix for `--external-llm` setup
 - `v3.37.0` — gateway auto-registration
 - `v3.36.0` — external-LLM gateway
 - `v3.35.1` — doc-currency + code/test-hygiene sweep
@@ -73,10 +77,28 @@ Every release, newest first — the one-line index the README used to carry. Ful
 - `v3.34.0` — informative run notifications
 - `v3.33.0` — claude-design-import
 - `v3.32.0` — Fable 5 default + first-install setup hardening
+- `v3.31.1` — documentation refresh
+- `v3.31.0` — instruction quality rubric, lint and test checks
+- `v3.30.0` — resume interrupted runs with their original skill
+- `v3.29.0` — Librarian installer
+- `v3.28.0` — service separation manifest
+- `v3.27.0` — Seeded MemPalace service
+- `v3.26.0` — Session Review service
+- `v3.25.0` — Triage and Evaluator service
+- `v3.24.0` — Librarian service
+- `v3.23.0` — shared foundation for CT6 services
+- `v3.22.0` — token compression
+- `v3.21.0` — Logit and Helpdesk
+- `v3.20.0` — MCP design agents
+- `v3.19.0` — CLAUDE.md efficiency checks
+- `v3.18.0` — session closeout skill
+- `v3.17.0` — data dictionary skill
 - `v3.16.0` — responsive + parallel `/architect-team:inject`
 - `v3.15.1` — skill-gate narrowing fix
 - `v3.15.0` — skill-invocation hard-gate
 - `v3.14.0` — appearance-change policy
+- `v3.13.2` — phenotype documentation checks
+- `v3.13.1` — code wiki usage guide
 - `v3.13.0` — code-wiki phenotype
 - `v3.12.0` — structure-optimization performance + review remediation
 - `v3.11.0` — structure-optimization pipeline
@@ -172,22 +194,16 @@ Every release, newest first — the one-line index the README used to carry. Ful
 - `v0.5.0` — visual-fidelity-reconciliation + /visual-qa command
 - `v0.4.0` — design-fidelity-mapping + visual-fidelity tests
 - `v0.3.0` — root-cause-test-failures + playwright hardening
+- `v0.2.5` — Playwright package version detection
 - `v0.2.4` — python3 portability
 - `v0.2.3` — path-traversal hardening + escalation policy
+- `v0.2.2` — limit review checks to tasks that require review evidence
+- `v0.2.1` — restore the orchestrator skill invocation
 - `v0.2.0` — orchestrator skill rename (command/skill collision)
+- `v0.1.1` — detect virtual environments during package installation
 - `v0.1.0` — initial release
 
-```
-░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
-█▓▒░  ◆  CARRIED FROM v3.67.0  ◆  ░▒▓█
-░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
-```
-
-```
-░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
-█▓▒░  ◆  NEW IN v4.1.7  ◆  ░▒▓█
-░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
-```
+## Release notes
 
 ### v4.4.0 — Verified upgrades and service checks
 
@@ -214,6 +230,12 @@ The factory now uses supplied platform skills and checks current guidance agains
 The local decision history connects questions, answers, agent returns, corrections, test results and acceptance. Worktrees inherit project logging choices. Archived events can reach configured AWS, Azure or GCP destinations through the explicit exporter. Runtime data stays out of product commits.
 
 Final delivery reconciles individual verdicts and verifies the Git tree that will ship. Both host packages use the same checks. The [process map](CT6-Process-Map.html) follows six routes across the shared skills.
+
+```
+░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+█▓▒░  ◆  NEW IN v4.1.7  ◆  ░▒▓█
+░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+```
 
 ### v4.1.7 — deletion-guard-heredoc-programs: a heredoc is a program only when an interpreter runs it
 
@@ -322,6 +344,12 @@ Two measured facts drove this release. A Claude 5 session ships without `TaskCre
 **Seven capabilities landed behind pointers:** a deletion recoverability guard with soft delete, codified project principles with violation call-outs, impact-based test selection with human always-run pins and one full run before merge (reversing the v3.65.0 whole-suite rule on purpose), sample-first iteration on data changes, private-URL page publishing behind a human-owned opt-in, and a per-project homepage with a timing log and a decisions ledger. The proposal that drove it is `docs/proposals/CT6_MODERNIZATION_PLAN.html`.
 
 Full detail in [`CHANGELOG.md`](../CHANGELOG.md).
+
+```
+░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+█▓▒░  ◆  CARRIED FROM v3.67.0  ◆  ░▒▓█
+░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+```
 
 ### v3.67.0 — git-commit-identity: a run commits as the person driving it
 
